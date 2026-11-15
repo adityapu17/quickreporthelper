@@ -192,6 +192,8 @@
       <div class="picker-label">Periode</div>
       <div class="chips" id="chips"><span class="hint">Memuat periode...</span></div>
       <div class="hint">Klik satu atau beberapa bulan, atau pilih "Seluruh data". Data tampil otomatis.</div>
+      <div class="picker-label" style="margin-top:18px">Channel</div>
+      <select id="channel-select" aria-label="Filter channel (Source Name)"><option value="all">Semua channel</option></select>
     </div>
   </div>
 
@@ -218,12 +220,13 @@ const SUB_ORDER = [
 const SEVS = ['Critical','High','Medium','Low'];
 const COL_LABELS = {
   ticket_severity:'Severity', ticket_status:'Status', ticket_date_pending:'Date Pending',
-  ticket_date_resolved:'Date Resolved', ticket_date_closed:'Date Closed', ticket_date_lastupdate:'Date Last Update', ticket_unit:'Unit / Posisi (untuk pengecualian Supervisor)', ticket_company:'Nama Perusahaan (ticket_company_name)', ticket_id:'ID Ticket'
+  ticket_date_resolved:'Date Resolved', ticket_date_closed:'Date Closed', ticket_date_lastupdate:'Date Last Update', ticket_unit:'Unit / Posisi (untuk pengecualian Supervisor)', ticket_company:'Nama Perusahaan (ticket_company_name)', ticket_id:'ID Ticket', ticket_source_name:'Source Name (untuk filter Channel)'
 };
 
 let periods = [];          // dari /api/periods
 let selected = new Set();  // "year-month"
 let selectAll = false;
+let channel = 'all';       // filter Channel (Source Name): 'all' | nilai | '__none__'
 let data = null;           // response /api/ticketing
 let activeSub = 'emeterai';
 let showOut = false, outFilter = 'Semua', skipOpen = false, catOpen = null;
@@ -273,6 +276,12 @@ $('chips').addEventListener('click', (e) => {
   debounceT = setTimeout(load, 200);
 });
 
+$('channel-select').addEventListener('change', (e) => {
+  channel = e.target.value;
+  catOpen = null; showOut = false; outFilter = 'Semua';
+  load();
+});
+
 async function load(silent){
   const out = $('out');
   if (!selectAll && !selected.size){
@@ -284,10 +293,16 @@ async function load(silent){
   if (!silent) out.innerHTML = '<div class="card"><div class="empty"><span class="spinner"></span>Memuat data...</div></div>';
   try {
     const q = selectAll ? 'all' : Array.from(selected).join(',');
-    const res = await fetch('/api/ticketing?periods=' + encodeURIComponent(q));
+    const res = await fetch('/api/ticketing?periods=' + encodeURIComponent(q) + '&channel=' + encodeURIComponent(channel));
     const j = await res.json();
     if (seq !== reqSeq) return; // ada permintaan yang lebih baru
     if (!res.ok) throw new Error(j.error || ('status ' + res.status));
+    // isi dropdown Channel sesuai periode terpilih
+    const chans = j.channels || [];
+    $('channel-select').innerHTML = '<option value="all">Semua channel</option>' +
+      chans.map(c => '<option value="' + esc(c.value) + '">' + esc(c.label) + ' (' + nf(c.n) + ')</option>').join('');
+    if (channel !== 'all' && !chans.some(c => c.value === channel)) { channel = 'all'; return load(silent); } // channel tidak ada di periode ini
+    $('channel-select').value = channel;
     data = j;
     render();
   } catch (e) {

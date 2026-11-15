@@ -1,5 +1,7 @@
 // GET /api/ticketing?periods=2026-8,2026-9   (format year-month, month 0-based
 // seperti di tabel `periods`) atau ?periods=all untuk seluruh data.
+// Opsional: &channel=all|<Source Name>|__none__ untuk membatasi ke satu channel
+// (kolom Source Name; header bisa di-override lewat config `ticket_source_name`).
 //
 // Hanya tiket escalated (tickets.escalated = 1). Kolom severity / status /
 // date_pending / date_resolved / date_closed tidak punya kolom sendiri di
@@ -30,8 +32,11 @@ const FIELD_CANDIDATES = {
   ticket_unit:        ['unit', 'posisi', 'position', 'currentunit', 'currentposition', 'unitposisi', 'posisiunit', 'posisitiket', 'assignedunit', 'unitkerja', 'unitname'],
   ticket_company:     ['ticketcompanyname', 'companyname', 'company', 'namaperusahaan', 'perusahaan', 'customercompany'],
   ticket_subject:     ['subject', 'ticketsubject', 'title', 'judul', 'summary'],
-  ticket_detail_subcategory: ['detailsubcategory', 'detailsubcat', 'subcategorydetail']
+  ticket_detail_subcategory: ['detailsubcategory', 'detailsubcat', 'subcategorydetail'],
+  ticket_source_name: ['sourcename']
 };
+
+const NO_SRC = '__none__'; // nilai filter channel untuk tiket tanpa Source Name
 
 // Key config di Ticketing yang boleh ikut key lama di grup File Ticket kalau dikosongkan.
 const ALIASES = { ticket_detail_subcategory: 'ticket_detailSubCategory' };
@@ -121,6 +126,7 @@ async function handleGet(context) {
   try {
     const url = new URL(request.url);
     const periodsParam = (url.searchParams.get('periods') || '').trim();
+    const channel = (url.searchParams.get('channel') || 'all').trim() || 'all';
     if (!periodsParam) return Response.json({ error: 'Parameter periods wajib (mis. 2026-8,2026-9 atau all).' }, { status: 400 });
 
     // --- periode terpilih ---
@@ -215,9 +221,20 @@ async function handleGet(context) {
     const rowsBySub = {};
     SUBS.forEach(s => { rowsBySub[s.key] = []; });
 
+    // filter Channel (Source Name) + daftar channel yang tersedia (dihitung sebelum filter channel)
+    const eventExtraIds = new Set(eventExtra.map(t => t.id));
+    let eventExtraCounted = 0;
+    const channelMap = new Map();
     parsed.forEach(p => {
+      const src = String(rawOf(p, 'ticket_source_name') || '').trim();
+      const chMatch = channel === 'all' || (channel === NO_SRC ? !src : src.toLowerCase() === channel.toLowerCase());
+      if (chMatch && eventExtraIds.has(p.t.id)) eventExtraCounted++;
       // tiket yang posisinya di unit Supervisor dikecualikan dari semua hitungan
-      if (cols.ticket_unit && excludeValue && norm(p.raw[cols.ticket_unit]).includes(excludeValue)) { excludedCount++; return; }
+      if (cols.ticket_unit && excludeValue && norm(p.raw[cols.ticket_unit]).includes(excludeValue)) { if (chMatch) excludedCount++; return; }
+      const ck = src.toLowerCase();
+      if (!channelMap.has(ck)) channelMap.set(ck, { value: src || NO_SRC, label: src || '(Tanpa source)', n: 0 });
+      channelMap.get(ck).n++;
+      if (!chMatch) return;
       totalEscalated++;
       const sk = subKeyOf(p.t.sub_category_raw) || subKeyOf(subCatFromRaw(p.raw));
       if (!sk) return;
@@ -369,7 +386,9 @@ async function handleGet(context) {
       subs: subsOut,
       targets: TARGET_HOURS,
       escalated: { header: escHeader, source: escalatedSource },
-      eventExtra: eventExtra.length, // tiket Event Management yang tidak berstatus escalated tapi ikut dihitung
+      eventExtra: eventExtraCounted, // tiket Event Management yang tidak berstatus escalated tapi ikut dihitung
+      channel,
+      channels: Array.from(channelMap.values()).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)),
       excluded: { count: excludedCount, unitColumn: cols.ticket_unit, value: config.ticketing_exclude_unit || 'supervisor' },
       columns: cols,           // header yang terdeteksi (null = tidak ketemu)
       generatedAt: now

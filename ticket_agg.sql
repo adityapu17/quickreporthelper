@@ -3,6 +3,7 @@
 CREATE TABLE IF NOT EXISTS ticket_agg (
   period_id INTEGER NOT NULL,
   sub TEXT, type TEXT, cat TEXT, company TEXT, custcat TEXT,
+  src TEXT, -- Source Name (dari raw_json); kolom ini ditambahkan otomatis oleh insight.js di DB lama
   n INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agg_period ON ticket_agg(period_id);

@@ -194,6 +194,7 @@
       <div class="filters" style="margin-bottom:12px;">
         <div class="field"><label>Bulan</label><select id="insMonth"><option value="all">Semua bulan</option></select></div>
         <div class="field"><label>Produk</label><select id="insProduk"><option value="all">Semua</option><option value="emeterai">E-Meterai</option><option value="perisai">Perisai</option><option value="shield">Peruri Shield</option></select></div>
+        <div class="field"><label>Channel</label><select id="insChannel"><option value="all">Semua</option></select></div>
         <div class="field"><label>Tampilan</label><select id="insView">
           <option value="cat">Top 10 Kategori → Company</option>
           <option value="comp">Top 10 Company → Kategori</option>
@@ -603,10 +604,12 @@ async function loadInsight(retry){
   const sel = document.getElementById('insMonth');
   const month = retry ? 'all' : sel.value;
   const produk = document.getElementById('insProduk').value;
+  const chSel = document.getElementById('insChannel');
+  const channel = chSel.value;
   const seq = ++insSeq;
   document.getElementById('insList').removeAttribute('data-qr-tree'); document.getElementById('insList').innerHTML = '<div class="ins-empty">Memuat...</div>';
   try {
-    const res = await fetch('/api/summary/insight?year=' + encodeURIComponent(year) + '&month=' + encodeURIComponent(month) + '&produk=' + encodeURIComponent(produk));
+    const res = await fetch('/api/summary/insight?year=' + encodeURIComponent(year) + '&month=' + encodeURIComponent(month) + '&produk=' + encodeURIComponent(produk) + '&channel=' + encodeURIComponent(channel));
     const j = await res.json();
     if (seq !== insSeq) return;
     if (!res.ok) throw new Error(j.error || ('status ' + res.status));
@@ -617,6 +620,11 @@ async function loadInsight(retry){
     sel.innerHTML = '<option value="all">Semua bulan</option>' + (year === 'all' ? '' : avail.map(m => '<option value="' + m + '">' + INS_MONTHS[m] + '</option>').join(''));
     sel.value = cur;
     sel.disabled = year === 'all';
+    // isi dropdown Channel (Source Name) sesuai data yang ada untuk tahun/bulan/produk terpilih
+    const srcs = j.sources || [];
+    chSel.innerHTML = '<option value="all">Semua</option>' + srcs.map(s => '<option value="' + insEsc(s.value) + '">' + insEsc(s.label) + ' (' + insNf(s.n) + ')</option>').join('');
+    if (channel !== 'all' && !srcs.some(s => s.value === channel)) { chSel.value = 'all'; return loadInsight(retry); } // channel terpilih tidak ada di filter baru
+    chSel.value = channel;
     insData = j; insExpanded = new Set();
     renderInsight();
   } catch (e) {
@@ -649,7 +657,10 @@ function renderInsight(){
   const year = document.getElementById('dashYear').value;
   const month = document.getElementById('insMonth').value;
   const prodSel = document.getElementById('insProduk');
-  document.getElementById('insInfo').textContent = 'Total ' + insNf(insData.total) + ' interaksi · ' + (year === 'all' ? 'Semua tahun' : 'Tahun ' + year) + ' · ' + (month === 'all' ? 'Semua bulan' : INS_MONTHS[Number(month)]) + ' · Produk: ' + prodSel.options[prodSel.selectedIndex].text + '. Klik baris untuk melihat rinciannya. Interaksi = jumlah baris Report Ticket yang tersimpan di database.';
+  const chVal = document.getElementById('insChannel').value;
+  const chHit = (insData.sources || []).find(s => s.value === chVal);
+  const chName = chVal === 'all' || !chHit ? 'Semua' : chHit.label;
+  document.getElementById('insInfo').textContent = 'Total ' + insNf(insData.total) + ' interaksi · ' + (year === 'all' ? 'Semua tahun' : 'Tahun ' + year) + ' · ' + (month === 'all' ? 'Semua bulan' : INS_MONTHS[Number(month)]) + ' · Produk: ' + prodSel.options[prodSel.selectedIndex].text + ' · Channel: ' + chName + '. Klik baris untuk melihat rinciannya. Interaksi = jumlah baris Report Ticket yang tersimpan di database.';
   const v = insData.views[document.getElementById('insView').value];
   const box = document.getElementById('insList');
   if (!insData.total || !v || !v.nodes.length) { box.removeAttribute('data-qr-tree'); box.innerHTML = '<div class="ins-empty">Tidak ada data tiket di database untuk filter ini.</div>'; return; }
@@ -700,6 +711,7 @@ document.getElementById('insView').addEventListener('change', () => { insExpande
 // Jangan pasang loadInsight langsung: objek event akan masuk sebagai argumen `retry`.
 document.getElementById('insMonth').addEventListener('change', () => loadInsight(false));
 document.getElementById('insProduk').addEventListener('change', () => loadInsight(false));
+document.getElementById('insChannel').addEventListener('change', () => loadInsight(false));
 
 // ---------- dashboard ----------
 function renderDashboard(){

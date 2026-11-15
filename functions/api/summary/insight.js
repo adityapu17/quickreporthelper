@@ -1,4 +1,4 @@
-// GET /api/summary/insight?year=2026|all&month=all|0..11&produk=all|emeterai|perisai|shield
+// GET /api/summary/insight?year=2026|all&month=all|0..11&produk=all|emeterai|perisai|shield&channel=all|<Source Name>|__none__
 // Agregasi dari tabel `tickets` (Report Ticket yang tersimpan di DB), lewat tabel
 // cache `ticket_agg` (satu GROUP BY per periode, dibangun ulang hanya kalau periodenya berubah):
 //   kategori = detail_sub_category, jenis = main_category (Informasi/Keluhan/Permintaan),
@@ -8,6 +8,7 @@
 import { cachedJson } from '../../_lib/cache.js';
 
 const PRODUK_MATCH = { emeterai: 'emeterai', perisai: 'perisai', shield: 'perurishield' };
+const NO_SRC = '__none__'; // nilai filter untuk tiket tanpa Source Name
 const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const clean = (s) => String(s == null ? '' : s).trim();
 
@@ -50,18 +51,38 @@ function build(rows, levels, limit) {
   };
 }
 
+// Header Source Name di raw_json: override dari Konfigurasi Kolom (ticket_source_name), default 'source_name'.
+function findSrcHeader(rawJson, cfgName) {
+  let keys = [];
+  try { keys = Object.keys(JSON.parse(rawJson) || {}); } catch (e) { return null; }
+  const want = norm(cfgName);
+  return keys.find(k => norm(k) === want) || keys.find(k => norm(k) === 'sourcename') || null;
+}
+
 // Bangun ulang agregat periode yang belum punya penanda versi atau versinya beda.
-// Versi = row_count|uploaded_at; chunk.js juga menghapus penanda tiap batch tiket masuk.
+// Versi = row_count|uploaded_at|header source; chunk.js juga menghapus penanda tiap batch tiket masuk.
 async function ensureAgg(db) {
+  // Migrasi otomatis: kolom `src` (Source Name) ditambahkan belakangan ke ticket_agg.
+  try { await db.prepare('SELECT src FROM ticket_agg LIMIT 1').first(); }
+  catch (e) {
+    await db.batch([db.prepare('ALTER TABLE ticket_agg ADD COLUMN src TEXT'), db.prepare('DELETE FROM ticket_agg_ver')]);
+  }
+  const cfg = await db.prepare("SELECT value FROM column_config WHERE key = 'ticket_source_name'").first();
+  const cfgName = clean(cfg && cfg.value) || 'source_name';
   const ps = (await db.prepare('SELECT id, row_count, uploaded_at FROM periods').all()).results || [];
   const vs = (await db.prepare('SELECT period_id, ver FROM ticket_agg_ver').all()).results || [];
   const have = new Map(vs.map(v => [v.period_id, v.ver]));
   for (const p of ps) {
-    const ver = p.row_count + '|' + p.uploaded_at;
+    const ver = p.row_count + '|' + p.uploaded_at + '|' + cfgName;
     if (have.get(p.id) === ver) continue;
+    const sample = await db.prepare('SELECT raw_json FROM tickets WHERE period_id = ? AND raw_json IS NOT NULL LIMIT 1').bind(p.id).first();
+    const header = sample ? findSrcHeader(sample.raw_json, cfgName) : null;
+    const srcExpr = header ? "COALESCE(TRIM(CAST(json_extract(raw_json, ?) AS TEXT)), '')" : "''";
+    const insBinds = header ? ['$."' + header.replace(/["\\]/g, '') + '"', p.id] : [p.id];
     await db.batch([
       db.prepare('DELETE FROM ticket_agg WHERE period_id = ?').bind(p.id),
-      db.prepare('INSERT INTO ticket_agg (period_id, sub, type, cat, company, custcat, n) SELECT period_id, sub_category_raw, main_category, detail_sub_category, company, customer_category, COUNT(*) FROM tickets WHERE period_id = ? GROUP BY sub_category_raw, main_category, detail_sub_category, company, customer_category').bind(p.id),
+      // GROUP BY 2..7 = sub, type, cat, company, custcat, src (period_id konstan karena WHERE)
+      db.prepare('INSERT INTO ticket_agg (period_id, sub, type, cat, company, custcat, src, n) SELECT period_id, sub_category_raw, main_category, detail_sub_category, company, customer_category, ' + srcExpr + ', COUNT(*) FROM tickets WHERE period_id = ? GROUP BY 2, 3, 4, 5, 6, 7').bind(...insBinds),
       db.prepare('INSERT OR REPLACE INTO ticket_agg_ver (period_id, ver) VALUES (?, ?)').bind(p.id, ver)
     ]);
   }
@@ -74,6 +95,7 @@ async function handleGet(context) {
     const year = url.searchParams.get('year') || 'all';
     const month = url.searchParams.get('month') || 'all';
     const produk = url.searchParams.get('produk') || 'all';
+    const channel = url.searchParams.get('channel') || 'all'; // 'all' | NO_SRC | nilai Source Name
     if (produk !== 'all' && !PRODUK_MATCH[produk]) return Response.json({ error: 'produk tidak valid' }, { status: 400 });
 
     await ensureAgg(env.DB);
@@ -84,6 +106,16 @@ async function handleGet(context) {
     if (produk !== 'all') {
       where.push("replace(replace(replace(lower(COALESCE(a.sub,'')),'-',''),' ',''),'_','') LIKE ?");
       binds.push('%' + PRODUK_MATCH[produk] + '%');
+    }
+    // Daftar Channel (Source Name) yang tersedia untuk tahun/bulan/produk terpilih, dihitung sebelum filter channel.
+    const srcSql = "SELECT MIN(COALESCE(a.src, '')) AS src, SUM(a.n) AS n FROM ticket_agg a JOIN periods p ON p.id = a.period_id" +
+                   (where.length ? ' WHERE ' + where.join(' AND ') : '') + " GROUP BY lower(COALESCE(a.src, '')) ORDER BY n DESC";
+    const srcRes = (await env.DB.prepare(srcSql).bind(...binds).all()).results || [];
+    const sources = srcRes.map(r => ({ value: clean(r.src) || NO_SRC, label: clean(r.src) || '(Tanpa source)', n: Number(r.n) || 0 }));
+
+    if (channel !== 'all') {
+      if (channel === NO_SRC) where.push("COALESCE(a.src, '') = ''");
+      else { where.push("lower(COALESCE(a.src, '')) = lower(?)"); binds.push(channel); }
     }
     const sql = 'SELECT a.sub AS sub, a.type AS type, a.cat AS cat, a.company AS company, a.custcat AS custcat, SUM(a.n) AS n ' +
                 'FROM ticket_agg a JOIN periods p ON p.id = a.period_id' + (where.length ? ' WHERE ' + where.join(' AND ') : '') +
@@ -104,7 +136,7 @@ async function handleGet(context) {
     }
 
     return Response.json({
-      total, filters: { year, month, produk }, availableMonths,
+      total, filters: { year, month, produk, channel }, availableMonths, sources,
       views: {
         cat: build(rows, ['cat', 'company'], 10),
         comp: build(rows, ['company', 'cat'], 10),

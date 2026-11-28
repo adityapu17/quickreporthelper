@@ -690,6 +690,13 @@ function fmtSource(v){
   return t;
 }
 
+// Customer category: kata "CASN" disorot biru (kecuali "Non CASN" / "Bukan CASN").
+function custCatHtml(v){
+  const t = String(v == null ? '' : v);
+  if (/\b(non|bukan|bkn|tidak)\b/i.test(t)) return esc(t);
+  return esc(t).replace(/\bCASN\b/gi, (m) => '<span style="color:#3568c9;font-weight:700">' + m + '</span>');
+}
+
 function kv(k, v, hdr, opt){
   opt = opt || {};
   const val = (v === '' || v === null || v === undefined) ? '<span class="muted">—' + (hdr === null ? ' (kolom belum terdeteksi)' : '') + '</span>' : (opt.html ? opt.html(v) : esc(v));
@@ -709,7 +716,8 @@ function detailHtml(d){
     (d.escalated ? '<span style="font-size:12.5px;font-weight:600;color:var(--slate)">Escalated</span>' : '') + (d.period ? '<span class="muted">Periode ' + esc(d.period) + '</span>' : '') + '</div>' +
     '<div class="kv">' + kv('Subject', d.subject.value, d.subject.header, { strong: true }) + kv('Status', d.status.value, d.status.header, { html: statusPill }) + kv('Severity', d.severity.value, d.severity.header) +
     kv('Sub Category', d.subCategory) + kv('Detail Sub Category', d.detailSubCategory) + kv('Unit', d.unit.value, d.unit.header) + kv('Dibuat / Dibuka oleh', d.createdBy.value, d.createdBy.header) +
-    kv('Sumber', fmtSource(d.channel && d.channel.value), d.channel ? d.channel.header : null) + '</div>' +
+    kv('Sumber', fmtSource(d.channel && d.channel.value), d.channel ? d.channel.header : null) +
+    kv('Customer Category', d.customerCategory, undefined, { html: custCatHtml }) + '</div>' +
     '<div class="sec-title">Riwayat tanggal</div><ul class="tl">' + tl + '</ul>' +
     block('Remarks', d.remarks, fmtRemarks) + block('Feedback', d.feedback) +
     '<details class="skipped" style="margin-top:18px"><summary style="color:var(--slate)">Semua kolom data (' + d.allColumns.length + ')</summary><div class="tbl-wrap"><table><tbody>' +

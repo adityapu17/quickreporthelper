@@ -34,7 +34,7 @@ async function handleGet(context) {
     const idParam = url.searchParams.get('id');
     if (idParam) {
       const row = await env.DB.prepare(
-        'SELECT t.id, t.period_id, t.channel, t.sub_category_raw, t.detail_sub_category, t.date_open, t.raw_json, p.label AS period_label ' +
+        'SELECT t.id, t.period_id, t.channel, t.sub_category_raw, t.detail_sub_category, t.date_open, t.customer_category, t.raw_json, p.label AS period_label ' +
         'FROM tickets t LEFT JOIN periods p ON p.id = t.period_id WHERE t.id = ?').bind(Number(idParam)).first();
       if (!row) return Response.json({ error: 'Tiket tidak ditemukan.' }, { status: 404 });
       const raw = parseRaw(row);
@@ -61,6 +61,7 @@ async function handleGet(context) {
         channel: { header: cols.ticket_channel_name || null, value: txt(get(raw, 'ticket_channel_name')) || txt(row.channel) },
         remarks: field('ticket_remarks'),
         feedback: field('ticket_feedback'),
+        customerCategory: txt(row.customer_category).trim(),
         subCategory: txt(row.sub_category_raw),
         detailSubCategory: txt(get(raw, 'ticket_detail_subcategory')) || txt(row.detail_sub_category) || '',
         dates: {

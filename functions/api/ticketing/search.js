@@ -90,7 +90,7 @@ async function handleGet(context) {
     const detailF = (url.searchParams.get('detail') || '').trim();
 
     const { results } = await env.DB.prepare(
-      'SELECT t.id, t.period_id, t.sub_category_raw, t.detail_sub_category, t.date_open, t.raw_json, p.label AS period_label ' +
+      'SELECT t.id, t.period_id, t.sub_category_raw, t.detail_sub_category, t.date_open, t.customer_category, t.raw_json, p.label AS period_label ' +
       'FROM tickets t LEFT JOIN periods p ON p.id = t.period_id WHERE ' + where +
       ' ORDER BY t.date_open DESC, t.id DESC LIMIT ' + (SCAN_CAP + 1)).bind(...binds).all();
     const rows = results || [];
@@ -116,6 +116,7 @@ async function handleGet(context) {
         subCategory: txt(r.sub_category_raw),
         detailSubCategory: txt(get(raw, 'ticket_detail_subcategory')) || txt(r.detail_sub_category),
         period: r.period_label || '',
+        customerCategory: txt(r.customer_category).trim(),
         openTs, openMode
       };
     });

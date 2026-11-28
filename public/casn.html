@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CASN — Intan</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shell.css">
+<style>
+  :root{
+    --ink:#1b2430; --slate:#425066; --slate-soft:#6b7a8f; --line:#d9e0e8;
+    --paper:#f6f8fa; --card:#ffffff; --teal:#0f7a6b; --teal-soft:#e4f2ef;
+    --red:#b3432f; --red-soft:#fbe9e5; --amber:#c98a1d; --amber-soft:#fbf1dc; --blue:#3568c9; --green:#2e8b57; --green-soft:#e3f3ea;
+    --sans:"Segoe UI","Poppins",Arial,sans-serif; --heading:"Poppins","Segoe UI",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{ margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); animation:pageFade .2s ease; }
+  @keyframes pageFade{ from{opacity:0;} to{opacity:1;} }
+  @keyframes cardIn{ from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);} }
+  button, select, input, a{ transition:background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease, box-shadow .15s ease; }
+  header{ padding:20px 32px 16px; background:var(--card); border-bottom:1px solid var(--line); display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+  header h1{ margin:0; font-size:19px; font-family:var(--heading); }
+  header p{ margin:4px 0 0; font-size:12.5px; color:var(--slate-soft); }
+  .header-account{ display:flex; align-items:center; gap:10px; font-size:12.5px; color:var(--slate-soft); white-space:nowrap; }
+  .header-account button{ background:none; border:1px solid var(--line); border-radius:6px; padding:5px 11px; font-size:12px; cursor:pointer; color:var(--ink); font-family:inherit; }
+  .bot-helper{ position:relative; }
+  .bot-helper button{ border:none; border-radius:10px; width:36px; height:36px; padding:2px; background:none; cursor:pointer; }
+  .bot-helper button:hover{ background:var(--paper); }
+  .bot-helper button img{ width:100%; height:100%; object-fit:contain; display:block; animation:botFloat 3.2s ease-in-out infinite; }
+  @keyframes botFloat{ 0%,100%{transform:translateY(0);} 50%{transform:translateY(-2px);} }
+  .bot-bubble{ position:absolute; top:calc(100% + 10px); right:0; width:290px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:13px 15px; font-size:12.5px; line-height:1.55; color:var(--ink); box-shadow:0 6px 20px rgba(20,30,45,.14); display:none; z-index:30; text-align:left; white-space:normal; }
+  .bot-bubble.show{ display:block; }
+  .bot-bubble b{ display:block; margin-bottom:4px; color:var(--teal); }
+  .wrap{ max-width:1180px; margin:0 auto; padding:24px 24px 60px; }
+
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:20px; animation:cardIn .25s ease both; }
+  .card > h2{ margin:0; padding:14px 20px; font-size:13.5px; font-family:var(--heading); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .card > h2 .h-sub{ font-weight:400; font-size:12px; color:var(--slate-soft); }
+  .card-body{ padding:16px 20px; }
+  .note{ font-size:12px; color:var(--slate-soft); line-height:1.5; margin-top:10px; }
+  .banner{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .banner .b-main{ font-family:var(--heading); font-size:15px; font-weight:700; }
+  .banner .b-sub{ font-size:12px; color:var(--slate-soft); }
+  .pill{ display:inline-block; padding:3px 11px; border-radius:999px; font-size:11.5px; font-weight:700; background:var(--teal-soft); color:var(--teal); }
+
+  .tabs{ display:flex; gap:4px; margin-bottom:18px; border-bottom:1px solid var(--line); }
+  .tab{ background:none; border:0; border-bottom:2px solid transparent; padding:10px 18px; font-family:inherit; font-size:13.5px; font-weight:600; color:var(--slate-soft); cursor:pointer; margin-bottom:-1px; }
+  .tab:hover{ color:var(--ink); }
+  .tab.on{ color:var(--teal); border-bottom-color:var(--teal); }
+
+  .totals{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:20px; }
+  .tcard{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; animation:cardIn .25s ease both; }
+  .tcard .t-label{ font-size:11.5px; font-weight:700; color:var(--slate-soft); letter-spacing:.03em; display:flex; align-items:center; gap:7px; }
+  .tcard .t-dot{ width:9px; height:9px; border-radius:50%; flex:none; }
+  .tcard .t-val{ font-size:30px; font-weight:700; font-family:var(--heading); margin-top:6px; font-variant-numeric:tabular-nums; }
+  .tcard .t-note{ font-size:11.5px; color:var(--slate-soft); margin-top:2px; }
+  .tcard.main{ background:var(--teal-soft); border-color:#bfe0da; }
+  .tcard.main .t-val{ color:var(--teal); }
+
+  .grid4{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .mini{ border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#fff; }
+  .mini .m-label{ font-size:11px; font-weight:700; color:var(--slate-soft); text-transform:uppercase; letter-spacing:.04em; }
+  .mini .m-val{ font-size:24px; font-weight:700; font-family:var(--heading); margin-top:4px; font-variant-numeric:tabular-nums; }
+  .mini .m-note{ font-size:11.5px; color:var(--slate-soft); margin-top:2px; }
+
+  .stack{ height:14px; border-radius:7px; overflow:hidden; display:flex; background:var(--paper); }
+  .stack > span{ display:block; height:100%; }
+  .legend{ display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:12px; font-size:12.5px; color:var(--slate); }
+  .legend .lg{ display:flex; align-items:center; gap:7px; }
+  .legend .lg i{ width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .legend b{ font-variant-numeric:tabular-nums; color:var(--ink); }
+
+  table{ width:100%; border-collapse:collapse; font-size:13px; }
+  th,td{ padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); }
+  th{ font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--slate-soft); background:#fbfcfd; }
+  td.num, th.num{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.rank{ width:34px; color:var(--slate-soft); font-weight:700; }
+  tr:last-child td{ border-bottom:0; }
+  .tbl-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
+  .barcell{ min-width:140px; }
+  .hbar{ height:8px; border-radius:4px; background:var(--paper); overflow:hidden; }
+  .hbar > span{ display:block; height:100%; background:var(--teal); border-radius:4px; }
+  tr.other td{ color:var(--slate-soft); font-style:italic; }
+
+  select, input[type=date]{ font-family:inherit; font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  select:focus, input:focus{ outline:none; border-color:var(--teal); box-shadow:0 0 0 3px rgba(15,122,107,.12); }
+  .filters{ display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; margin:0 0 14px; }
+  .filters label{ display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-soft); }
+  .btn{ font-family:inherit; font-size:12.5px; font-weight:600; padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; color:var(--slate); }
+  .btn:hover{ background:var(--paper); }
+  .btn.on{ background:var(--teal); border-color:var(--teal); color:#fff; }
+  .link-btn{ background:none; border:0; color:var(--teal); font-family:inherit; font-size:12.5px; font-weight:600; cursor:pointer; padding:10px 0 0; }
+
+  .empty{ padding:40px 20px; text-align:center; color:var(--slate-soft); font-size:13.5px; }
+  .warn{ background:var(--amber-soft); border:1px solid #ecd49a; color:#7a5510; border-radius:10px; padding:10px 14px; font-size:12.5px; margin-bottom:16px; line-height:1.5; }
+  .spinner{ display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--teal); border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px; margin-right:8px; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  @media (max-width:980px){ .wrap{ padding:16px 14px 50px; } header{ padding:16px 14px 12px; } }
+</style>
+</head>
+<body data-section="casn">
+<script src="/shell.js"></script>
+<header>
+  <div>
+    <h1>CASN</h1>
+    <p>Interaksi dan tiket customer kategori CASN, diakumulasi sejak 27 Nov 2026.</p>
+  </div>
+  <div class="header-account">
+    <span id="whoami"></span>
+    <div class="bot-helper">
+      <button id="btn-bot" aria-label="Bantuan" title="Bantuan"><img src="/help-icon.png" alt="Bantuan"></button>
+      <div class="bot-bubble" id="bot-bubble">
+        <b>Cara pakai halaman ini</b>
+        Data otomatis diambil dari semua bulan yang sudah tersimpan di database, mulai 27 Nov 2026. Upload bulan berikutnya di menu Monthly, halaman ini ikut bertambah. Tab Interaksi untuk semua interaksi CASN, tab Tiket untuk tiket escalated CASN. Filter tanggal hanya berlaku untuk Top Kategori.
+      </div>
+    </div>
+    <button id="btn-logout">Logout</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="card"><div class="card-body" id="banner"><span class="spinner"></span>Memuat data CASN...</div></div>
+
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab on" id="tabbtn-int" role="tab" data-tab="int">Interaksi</button>
+    <button type="button" class="tab" id="tabbtn-tix" role="tab" data-tab="tix">Tiket</button>
+  </div>
+
+  <div id="tab-int"></div>
+  <div id="tab-tix" hidden></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf = (n) => Number(n || 0).toLocaleString('id-ID');
+const pct = (n, d) => d > 0 ? (Math.round((n / d) * 1000) / 10).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%' : '—';
+const dec = (n, f) => Number(n).toLocaleString('id-ID', { minimumFractionDigits: f, maximumFractionDigits: f });
+const MON = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+function dmy(iso){ if (!iso) return '—'; const p = iso.split('-'); return Number(p[2]) + ' ' + MON[Number(p[1]) - 1] + ' ' + p[0]; }
+function secTxt(sec){
+  if (sec === null || sec === undefined) return '—';
+  const s = Math.round(sec), m = Math.floor(s / 60), r = s % 60;
+  return m ? m + ' mnt ' + r + ' dtk' : r + ' dtk';
+}
+
+const CH_LABEL = { voice: 'Voice', email: 'Email', whatsapp: 'WhatsApp', manual: 'WhatsApp Group (Manual)', lainnya: 'Lainnya' };
+const CH_ORDER = ['voice', 'email', 'whatsapp', 'manual'];
+const TYPE_COLOR = { Informasi: '#3568c9', Keluhan: '#b3432f', Permintaan: '#c98a1d', Lainnya: '#7f8a9a' };
+
+let data = null;
+let fFrom = '', fTo = '';       // filter tanggal Top Kategori ('' = seluruh periode CASN)
+let showAllComp = false;
+
+fetch('/api/me').then(r => r.ok ? r.json() : null).then(d => { if (d && d.email) $('whoami').textContent = d.email; }).catch(() => {});
+
+async function load(){
+  try {
+    const res = await fetch('/api/casn');
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || ('status ' + res.status));
+    data = j;
+    render();
+  } catch (e) {
+    $('banner').innerHTML = '<span style="color:var(--red)">Gagal memuat: ' + esc(e.message) + '</span>';
+  }
+}
+
+function chColor(k){ const p = window.CHANNEL_PALETTE || {}; return p[k] || '#7f8a9a'; }
+
+function render(){
+  const I = data.interactions;
+  $('banner').innerHTML =
+    '<div class="banner"><span class="pill">Periode CASN</span>' +
+    '<span class="b-main">' + esc(dmy(data.start)) + ' – ' + (data.end ? esc(dmy(data.end)) : 'belum ada data') + '</span>' +
+    '<span class="b-sub">' + (data.periods ? nf(data.periods) + ' bulan tersimpan di database sejak Nov 2026' : 'Belum ada bulan tersimpan sejak Nov 2026') + '</span></div>';
+  $('tab-int').innerHTML = renderInteraksi();
+  $('tab-tix').innerHTML = renderTiket();
+  renderTops();
+}
+
+// ---------------------------------------------------------------- Top Kategori (filter tanggal)
+function filterBar(){
+  const min = data.start, max = data.end || data.start;
+  return '<div class="filters">' +
+    '<label>Dari tanggal<input type="date" data-f="from" min="' + min + '" max="' + max + '" value="' + fFrom + '"></label>' +
+    '<label>Sampai tanggal<input type="date" data-f="to" min="' + min + '" max="' + max + '" value="' + fTo + '"></label>' +
+    '<button type="button" class="btn" data-f="reset">Seluruh periode CASN</button></div>';
+}
+function rangeText(){
+  if (!fFrom && !fTo) return 'Seluruh periode CASN';
+  return dmy(fFrom || data.start) + ' – ' + dmy(fTo || data.end);
+}
+function topCats(list, n){
+  const m = new Map(); let total = 0;
+  (list || []).forEach(r => {
+    if (fFrom && r.d < fFrom) return;
+    if (fTo && r.d > fTo) return;
+    m.set(r.cat, (m.get(r.cat) || 0) + r.n); total += r.n;
+  });
+  const items = Array.from(m, ([cat, c]) => ({ cat, c })).sort((a, b) => b.c - a.c || a.cat.localeCompare(b.cat));
+  return { total, distinct: items.length, items: items.slice(0, n) };
+}
+function topTable(list, unit){
+  const t = topCats(list, 10);
+  if (!t.total) return '<div class="empty">Tidak ada ' + unit + ' CASN pada rentang tanggal ini.</div>';
+  const max = t.items[0].c;
+  const shown = t.items.reduce((n, x) => n + x.c, 0);
+  return '<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Kategori (main - sub - detail)</th><th class="num">Jumlah</th><th class="num">%</th><th class="barcell"></th></tr></thead><tbody>' +
+    t.items.map((x, i) =>
+      '<tr><td class="rank">' + (i + 1) + '</td><td>' + esc(x.cat) + '</td><td class="num">' + nf(x.c) + '</td><td class="num">' + pct(x.c, t.total) +
+      '</td><td class="barcell"><div class="hbar"><span style="width:' + Math.max(2, Math.round(x.c / max * 100)) + '%"></span></div></td></tr>'
+    ).join('') + '</tbody></table></div>' +
+    '<div class="note">Total ' + unit + ' CASN (' + esc(rangeText()) + '): <b>' + nf(t.total) + '</b> dari ' + nf(t.distinct) + ' kategori. Top 10 mencakup ' + pct(shown, t.total) + '.</div>';
+}
+function renderTops(){
+  const a = $('top-int'), b = $('top-tix');
+  if (a) a.innerHTML = topTable(data.interactions.catByDay, 'interaksi');
+  if (b) b.innerHTML = topTable(data.tickets.catByDay, 'tiket');
+  document.querySelectorAll('[data-f=from]').forEach(el => { el.value = fFrom; });
+  document.querySelectorAll('[data-f=to]').forEach(el => { el.value = fTo; });
+  document.querySelectorAll('.range-sub').forEach(el => { el.textContent = rangeText(); });
+}
+
+// ---------------------------------------------------------------- Tab Interaksi
+function renderInteraksi(){
+  const I = data.interactions, total = I.total;
+  const chans = Object.keys(I.byChannel).sort((a, b) => {
+    const ia = CH_ORDER.indexOf(a), ib = CH_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || I.byChannel[b] - I.byChannel[a];
+  });
+  if (!total && !data.periods){
+    return '<div class="card"><div class="empty">Belum ada data sejak Nov 2026. Upload data bulan November di menu Monthly Report Interaction dan simpan ke database, lalu buka halaman ini lagi.</div></div>';
+  }
+  let html = '';
+  if (!total) html += '<div class="warn"><b>Belum ada interaksi CASN</b> sejak ' + esc(dmy(data.start)) + '. Pastikan kolom customer category berisi "CASN" (kolom ticket_Customer_Category, bisa diubah di Setting → Konfigurasi Kolom).</div>';
+
+  // total + per channel
+  html += '<div class="totals"><div class="tcard main"><div class="t-label">Total Interaksi CASN</div><div class="t-val">' + nf(total) + '</div><div class="t-note">semua channel</div></div>' +
+    chans.map(k => '<div class="tcard"><div class="t-label"><span class="t-dot" style="background:' + chColor(k) + '"></span>' + esc(CH_LABEL[k] || k) + '</div><div class="t-val">' + nf(I.byChannel[k]) +
+      '</div><div class="t-note">' + pct(I.byChannel[k], total) + ' dari total</div></div>').join('') + '</div>';
+
+  // voice answered / abandon
+  const V = data.voice;
+  html += '<div class="card"><h2>Voice — Answered vs Abandon <span class="h-sub">semua call voice sejak ' + esc(dmy(data.start)) + '</span></h2><div class="card-body">';
+  if (V.offered > 0){
+    html += '<div class="grid4">' +
+      '<div class="mini"><div class="m-label">Call Offered</div><div class="m-val">' + nf(V.offered) + '</div></div>' +
+      '<div class="mini"><div class="m-label">Answered</div><div class="m-val" style="color:var(--green)">' + nf(V.answered) + '</div><div class="m-note">' + pct(V.answered, V.offered) + ' dari offered</div></div>' +
+      '<div class="mini"><div class="m-label">Abandon</div><div class="m-val" style="color:var(--red)">' + nf(V.abandoned) + '</div><div class="m-note">' + pct(V.abandoned, V.offered) + ' dari offered</div></div>' +
+      '<div class="mini"><div class="m-label">Interaksi voice CASN</div><div class="m-val">' + nf(I.byChannel.voice || 0) + '</div><div class="m-note">tercatat di tiket</div></div></div>' +
+      '<div class="stack" style="margin-top:14px"><span style="width:' + (V.answered / V.offered * 100) + '%;background:var(--green)"></span><span style="width:' + (V.abandoned / V.offered * 100) + '%;background:var(--red)"></span></div>';
+  } else {
+    html += '<div class="empty">Belum ada data CDR voice sejak ' + esc(dmy(data.start)) + '. Upload file Detail Interaction Voice di menu Monthly.</div>';
+  }
+  html += '<div class="note">Data CDR voice tidak punya kategori customer, jadi Answered/Abandon di sini mencakup semua call voice sejak ' + esc(dmy(data.start)) + ' (bukan hanya CASN). Kotak "Interaksi voice CASN" adalah jumlah baris tiket channel voice dengan kategori CASN.</div></div></div>';
+
+  // RT + SCR + AHT
+  const rt = data.responseTime;
+  const rtBox = (label, x) => '<div class="mini"><div class="m-label">' + label + '</div><div class="m-val">' + (x.avgMin == null ? '—' : esc(secTxt(x.avgMin * 60))) +
+    '</div><div class="m-note">' + (x.avgMin == null ? 'belum ada data' : 'rata-rata ' + dec(x.avgMin, 2) + ' menit · ' + nf(x.n) + ' balasan') + '</div></div>';
+  html += '<div class="card"><h2>Response Time, SCR dan AHT <span class="h-sub">sejak ' + esc(dmy(data.start)) + ', semua interaksi (termasuk non-CASN)</span></h2><div class="card-body"><div class="grid4">' +
+    rtBox('Response Time WhatsApp', rt.whatsapp) + rtBox('Response Time Email', rt.email) +
+    '<div class="mini"><div class="m-label">SCR Voice</div><div class="m-val">' + (V.scr == null ? '—' : dec(V.scr, 2) + '%') + '</div><div class="m-note">' + (V.offered ? nf(V.answered) + ' answered dari ' + nf(V.offered) + ' offered' : 'belum ada data') + '</div></div>' +
+    '<div class="mini"><div class="m-label">AHT Voice</div><div class="m-val">' + (V.ahtSec == null ? '—' : dec(V.ahtSec, 0) + ' dtk') + '</div><div class="m-note">' + (V.ahtSec == null ? 'belum ada data' : esc(secTxt(V.ahtSec)) + ' per call answered') + '</div></div>' +
+    '</div><div class="note">Response time, SCR, dan AHT bersifat universal (semua customer) karena data sumbernya tidak memuat kategori customer. SCR = (offered − abandon) / offered. AHT = rata-rata talktime call yang tidak abandon.</div></div></div>';
+
+  // top kategori
+  html += '<div class="card"><h2>Top Kategori Interaksi CASN <span class="h-sub range-sub"></span></h2><div class="card-body">' + filterBar() + '<div id="top-int"></div></div></div>';
+
+  // company
+  html += renderCompanies();
+
+  // jenis interaksi
+  const T = I.types, tkeys = ['Informasi', 'Keluhan', 'Permintaan', 'Lainnya'].filter(k => T[k]);
+  html += '<div class="card"><h2>Jenis Interaksi CASN <span class="h-sub">Informasi, Keluhan, Permintaan</span></h2><div class="card-body">';
+  if (total){
+    html += '<div class="stack">' + tkeys.map(k => '<span style="width:' + (T[k] / total * 100) + '%;background:' + TYPE_COLOR[k] + '"></span>').join('') + '</div>' +
+      '<div class="grid4" style="margin-top:14px">' + tkeys.map(k =>
+        '<div class="mini"><div class="m-label" style="color:' + TYPE_COLOR[k] + '">' + k + '</div><div class="m-val">' + pct(T[k], total) + '</div><div class="m-note">' + nf(T[k]) + ' interaksi</div></div>').join('') + '</div>';
+  } else html += '<div class="empty">Belum ada interaksi CASN.</div>';
+  html += '</div></div>';
+  return html;
+}
+
+function renderCompanies(){
+  const I = data.interactions, total = I.total;
+  let html = '<div class="card"><h2>Company pada Interaksi CASN <span class="h-sub">persentase dari total interaksi CASN</span></h2><div class="card-body">';
+  if (!total) return html + '<div class="empty">Belum ada interaksi CASN.</div></div></div>';
+  const LIMIT = 15;
+  const list = showAllComp ? I.companies : I.companies.slice(0, LIMIT);
+  const hidden = I.companies.slice(list.length);
+  const otherCount = hidden.reduce((n, c) => n + c.count, 0) + (I.otherCompanies ? I.otherCompanies.count : 0);
+  const otherDistinct = hidden.length + (I.otherCompanies ? I.otherCompanies.distinct : 0);
+  const max = I.companies.length ? I.companies[0].count : 1;
+  html += '<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Company</th><th class="num">Interaksi</th><th class="num">%</th><th class="barcell"></th></tr></thead><tbody>' +
+    list.map((c, i) => '<tr><td class="rank">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="num">' + nf(c.count) + '</td><td class="num">' + pct(c.count, total) +
+      '</td><td class="barcell"><div class="hbar"><span style="width:' + Math.max(2, Math.round(c.count / max * 100)) + '%"></span></div></td></tr>').join('') +
+    (otherCount ? '<tr class="other"><td></td><td>Lainnya (' + nf(otherDistinct) + ' company)</td><td class="num">' + nf(otherCount) + '</td><td class="num">' + pct(otherCount, total) + '</td><td></td></tr>' : '') +
+    '</tbody></table></div>';
+  if (I.companies.length > LIMIT) html += '<button type="button" class="link-btn" id="comp-toggle">' + (showAllComp ? 'Ringkas (top ' + LIMIT + ')' : 'Tampilkan top ' + I.companies.length + ' company') + '</button>';
+  return html + '</div></div>';
+}
+
+// ---------------------------------------------------------------- Tab Tiket
+function renderTiket(){
+  const T = data.tickets, b = T.buckets;
+  if (!data.periods){
+    return '<div class="card"><div class="empty">Belum ada data sejak Nov 2026. Upload data bulan November di menu Monthly Report Interaction dan simpan ke database, lalu buka halaman ini lagi.</div></div>';
+  }
+  const done = b.lt24 + b.d1to3 + b.gt3 + b.unknown;
+  const over24 = b.d1to3 + b.gt3;
+  let html = '';
+  if (T.excluded) html += '<div class="warn">' + nf(T.excluded) + ' tiket CASN yang posisinya di unit Supervisor tidak dihitung (aturan yang sama dengan halaman Ticketing).</div>';
+  const card = (l, v, n, cls, color) => '<div class="tcard' + (cls ? ' ' + cls : '') + '"><div class="t-label">' + (color ? '<span class="t-dot" style="background:' + color + '"></span>' : '') + l + '</div><div class="t-val">' + nf(v) + '</div>' + (n ? '<div class="t-note">' + n + '</div>' : '') + '</div>';
+  html += '<div class="totals">' +
+    card('Total Tiket CASN', T.total, 'tiket escalated', 'main') +
+    card('Selesai &lt; 24 jam', b.lt24, pct(b.lt24, T.total) + ' dari total tiket', '', '#2e8b57') +
+    card('Selesai &gt; 24 jam', over24, 'antara 24 jam s.d. 3 hari: ' + nf(b.d1to3), '', '#c98a1d') +
+    card('Selesai &gt; 3 hari', b.gt3, pct(b.gt3, T.total) + ' dari total tiket', '', '#b3432f') +
+    card('Belum selesai', b.outstanding, 'open / on progress / pending', '', '#7f8a9a') +
+    (b.unknown ? card('Durasi tidak terhitung', b.unknown, 'selesai, tanggal tidak lengkap', '', '#7f8a9a') : '') + '</div>';
+
+  html += '<div class="card"><h2>Durasi Penyelesaian Tiket CASN <span class="h-sub">dari date open sampai resolved / closed</span></h2><div class="card-body">';
+  if (T.total){
+    const parts = [['< 24 jam', b.lt24, '#2e8b57'], ['24 jam – 3 hari', b.d1to3, '#c98a1d'], ['> 3 hari', b.gt3, '#b3432f'], ['Durasi tidak terhitung', b.unknown, '#a9b3c1'], ['Belum selesai', b.outstanding, '#7f8a9a']].filter(p => p[1] > 0);
+    html += '<div class="stack">' + parts.map(p => '<span style="width:' + (p[1] / T.total * 100) + '%;background:' + p[2] + '"></span>').join('') + '</div>' +
+      '<div class="legend">' + parts.map(p => '<span class="lg"><i style="background:' + p[2] + '"></i>' + p[0] + ' <b>' + nf(p[1]) + '</b> (' + pct(p[1], T.total) + ')</span>').join('') + '</div>' +
+      '<div class="note">Tiket selesai: ' + nf(done) + ' dari ' + nf(T.total) + '. Durasi = date open sampai date resolved (kalau kosong, date closed, lalu date last update). Selesai &gt; 24 jam sudah termasuk yang &gt; 3 hari. Persentase dihitung dari total tiket CASN.</div>';
+  } else html += '<div class="empty">Belum ada tiket CASN.</div>';
+  html += '</div></div>';
+
+  html += '<div class="card"><h2>Top Kategori Tiket CASN <span class="h-sub range-sub"></span></h2><div class="card-body">' + filterBar() + '<div id="top-tix"></div></div></div>';
+  return html;
+}
+
+// ---------------------------------------------------------------- events
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('input[data-f]'); if (!el) return;
+  if (el.dataset.f === 'from') fFrom = el.value; else fTo = el.value;
+  if (fFrom && fTo && fFrom > fTo) { const t = fFrom; fFrom = fTo; fTo = t; } // tukar kalau kebalik
+  renderTops();
+});
+document.addEventListener('click', (e) => {
+  const r = e.target.closest('button[data-f=reset]');
+  if (r){ fFrom = ''; fTo = ''; renderTops(); return; }
+  if (e.target.id === 'comp-toggle'){ showAllComp = !showAllComp; const c = e.target.closest('.card'); c.outerHTML = renderCompanies(); return; }
+  const tb = e.target.closest('.tab');
+  if (tb){
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === tb));
+    $('tab-int').hidden = tb.dataset.tab !== 'int';
+    $('tab-tix').hidden = tb.dataset.tab !== 'tix';
+  }
+  if (!e.target.closest('.bot-helper')) $('bot-bubble').classList.remove('show');
+});
+$('btn-bot').addEventListener('click', (e) => { e.stopPropagation(); $('bot-bubble').classList.toggle('show'); });
+$('btn-logout').addEventListener('click', async () => {
+  await fetch('/api/logout', { method: 'POST' });
+  window.location.href = '/login';
+});
+load();
+</script>
+</body>
+</html>

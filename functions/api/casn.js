@@ -1,0 +1,213 @@
+// GET /api/casn — dashboard CASN (menu "CASN").
+//
+// Periode CASN dimulai CASN_START (27 Nov 2026, WIB) sampai selesai. Semua periode
+// (bulan) yang diupload sejak Nov 2026 digabung, lalu baris dengan tanggal sebelum
+// CASN_START dibuang — jadi upload bulan Desember otomatis terakumulasi dari 27 Nov.
+//
+// Interaksi CASN = baris tabel `tickets` yang kolom customer_category-nya "CASN".
+// Tiket CASN     = interaksi CASN yang escalated (sama seperti halaman Ticketing).
+// Tanggal interaksi: date_start (date_open untuk channel manual), dibaca dalam WIB.
+//
+// Response time (WhatsApp/Email), SCR dan AHT Voice dihitung dari SEMUA interaksi sejak
+// CASN_START, bukan hanya CASN: tabel response_gaps / voice_records tidak punya kategori customer.
+import { cachedJson } from '../_lib/cache.js';
+import { parseTs, dateMode, resolveColumns, norm } from '../_lib/ticket-fields.js';
+
+const CASN_START = '2026-11-27';          // tanggal WIB, inklusif
+const START_YEAR = 2026, START_MONTH0 = 10; // periods.month disimpan 0..11 -> 10 = November
+const WIB_MS = 7 * 3600000;
+const clean = (s) => String(s == null ? '' : s).trim();
+
+// Nilai kolom bisa berbentuk 'CASN', "CASN", ada spasi tak terlihat, dll (sama dengan normCustCat di Monthly).
+function normCust(v) {
+  return String(v == null ? '' : v)
+    .replace(/['‘’‚‛`´"“”]/g, '')
+    .replace(/[ ​-‍﻿]/g, ' ')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+function isCasn(v) {
+  const n = normCust(v);
+  return /\bcasn\b/.test(n) && !/\b(non|bukan|bkn|tidak)\b/.test(n);
+}
+
+// "YYYY-MM-DD" dalam WIB. Nilai berzona waktu (ISO ...Z) digeser +7 jam; teks tanpa zona dianggap sudah WIB.
+function wibDay(v) {
+  const ts = parseTs(v);
+  if (ts === null) return null;
+  return new Date(dateMode(v) === 'iso' ? ts + WIB_MS : ts).toISOString().slice(0, 10);
+}
+function rowDay(t) {
+  return t.channel && String(t.channel).toLowerCase() === 'manual'
+    ? (wibDay(t.date_open) || wibDay(t.date_start))
+    : (wibDay(t.date_start) || wibDay(t.date_open));
+}
+
+function typeLabel(raw) {
+  const n = norm(raw);
+  if (n.includes('informasi')) return 'Informasi';
+  if (n.includes('keluhan')) return 'Keluhan';
+  if (n.includes('permintaan')) return 'Permintaan';
+  return 'Lainnya';
+}
+// Sama dengan "Top KIP" di Monthly: main category - sub category - detail sub category.
+function catLabel(t) {
+  return (clean(t.main_category) || '-') + ' - ' + (clean(t.sub_category_raw) || '-') + ' - ' + (clean(t.detail_sub_category) || '-');
+}
+
+const r1 = (n) => (n == null || !isFinite(n)) ? null : Math.round(n * 10) / 10;
+const r2 = (n) => (n == null || !isFinite(n)) ? null : Math.round(n * 100) / 100;
+
+function addDayCat(map, day, cat) {
+  const k = day + '\u0001' + cat;
+  map.set(k, (map.get(k) || 0) + 1);
+}
+function flattenDayCat(map) {
+  const out = [];
+  map.forEach((n, k) => { const [d, cat] = k.split('\u0001'); out.push({ d, cat, n }); });
+  return out.sort((a, b) => a.d.localeCompare(b.d) || b.n - a.n);
+}
+
+async function handleGet(context) {
+  const { env } = context;
+  try {
+    const periods = (await env.DB.prepare(
+      'SELECT id, year, month FROM periods WHERE year > ? OR (year = ? AND month >= ?) ORDER BY year, month'
+    ).bind(START_YEAR, START_YEAR, START_MONTH0).all()).results || [];
+
+    const base = {
+      start: CASN_START, end: null, periods: periods.length,
+      interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [] },
+      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [] },
+      responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
+      voice: { offered: 0, answered: 0, abandoned: 0, scr: null, ahtSec: null },
+      generatedAt: Date.now()
+    };
+    if (!periods.length) return Response.json(base);
+
+    const cfgRows = (await env.DB.prepare('SELECT key, value FROM column_config').all()).results || [];
+    const config = {};
+    cfgRows.forEach(r => { config[r.key] = r.value; });
+    const escHeader = clean(config.ticketing_escalated || config.ticket_is_escalated || 'is_escalated');
+    const excludeValue = norm(config.ticketing_exclude_unit || 'supervisor');
+
+    // --- baris CASN dari periode >= Nov 2026 ---
+    const ids = periods.map(p => p.id);
+    const rows = [];
+    for (let i = 0; i < ids.length; i += 80) {
+      const part = ids.slice(i, i + 80);
+      const sql = 'SELECT id, channel, main_category, sub_category_raw, detail_sub_category, escalated, date_start, date_open, company, customer_category, raw_json ' +
+                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(customer_category, '')) LIKE '%casn%'";
+      const { results } = await env.DB.prepare(sql).bind(...part).all();
+      (results || []).forEach(r => rows.push(r));
+    }
+
+    const parsed = [];
+    const keySet = new Set();
+    for (const t of rows) {
+      if (!isCasn(t.customer_category)) continue;
+      const day = rowDay(t);
+      if (!day || day < CASN_START) continue; // sebelum periode CASN (atau tanpa tanggal)
+      let raw = {};
+      try { raw = t.raw_json ? JSON.parse(t.raw_json) : {}; } catch (e) { raw = {}; }
+      if (keySet.size < 400) Object.keys(raw).forEach(k => keySet.add(k));
+      parsed.push({ t, raw, day });
+    }
+    const cols = resolveColumns(Array.from(keySet), config);
+    const escKey = Array.from(keySet).find(k => norm(k) === norm(escHeader)) || null;
+
+    const chanCount = {}, typeCount = {}, compMap = new Map();
+    const intCat = new Map(), tixCat = new Map();
+    const buckets = base.tickets.buckets;
+    let tixTotal = 0, excluded = 0, maxDay = null;
+
+    for (const { t, raw, day } of parsed) {
+      if (!maxDay || day > maxDay) maxDay = day;
+      const chan = clean(t.channel).toLowerCase() || 'lainnya';
+      chanCount[chan] = (chanCount[chan] || 0) + 1;
+      const type = typeLabel(t.main_category);
+      typeCount[type] = (typeCount[type] || 0) + 1;
+      const comp = clean(t.company) || '(Tanpa company)';
+      const ck = comp.toLowerCase();
+      if (!compMap.has(ck)) compMap.set(ck, { name: comp, count: 0 });
+      compMap.get(ck).count++;
+      const cat = catLabel(t);
+      addDayCat(intCat, day, cat);
+
+      // --- tiket = interaksi CASN yang escalated ---
+      const escVal = escKey ? clean(raw[escKey]).toLowerCase() : '';
+      if (!(escVal === 'escalated' || t.escalated === 1)) continue;
+      // Tiket yang posisinya di unit Supervisor dikecualikan (sama seperti halaman Ticketing).
+      if (cols.ticket_unit && excludeValue && norm(raw[cols.ticket_unit]).includes(excludeValue)) { excluded++; continue; }
+      tixTotal++;
+      addDayCat(tixCat, day, cat);
+
+      const rawOf = (k) => (cols[k] ? raw[cols[k]] : null);
+      const openTs = parseTs(rawOf('ticket_date_open')) ?? parseTs(t.date_open);
+      const resTs = parseTs(rawOf('ticket_date_resolved'));
+      const cloTs = parseTs(rawOf('ticket_date_closed'));
+      const lastTs = parseTs(rawOf('ticket_date_lastupdate'));
+      const statusTxt = clean(rawOf('ticket_status')).toLowerCase();
+      let done;
+      if (cols.ticket_status && statusTxt) done = statusTxt.includes('closed') || statusTxt === 'close' || statusTxt.includes('resolve');
+      else done = !!(cloTs || resTs);
+
+      if (!done) { buckets.outstanding++; continue; }
+      const endTs = resTs ?? cloTs ?? lastTs;
+      const hours = (openTs !== null && endTs !== null) ? (endTs - openTs) / 3600000 : null;
+      if (hours === null || hours < 0) buckets.unknown++;
+      else if (hours < 24) buckets.lt24++;
+      else if (hours <= 72) buckets.d1to3++;
+      else buckets.gt3++;
+    }
+
+    const comps = Array.from(compMap.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    const topComps = comps.slice(0, 30), restComps = comps.slice(30);
+
+    // --- response time WhatsApp / Email (semua interaksi sejak CASN_START) ---
+    const periodSub = 'period_id IN (SELECT id FROM periods WHERE year > ? OR (year = ? AND month >= ?))';
+    const [gapRes, voiceRow] = await Promise.all([
+      env.DB.prepare(
+        `SELECT lower(channel) AS channel, AVG(gap_min) AS avg, COUNT(*) AS n FROM response_gaps
+         WHERE ${periodSub} AND gap_date IS NOT NULL AND date(datetime(gap_date, '+7 hours')) >= ?
+         GROUP BY lower(channel)`
+      ).bind(START_YEAR, START_YEAR, START_MONTH0, CASN_START).all(),
+      // --- SCR & AHT Voice (semua call sejak CASN_START, rumus sama dengan Monthly) ---
+      env.DB.prepare(
+        `SELECT COUNT(*) AS offered,
+                SUM(CASE WHEN event = 'ABANDON' THEN 1 ELSE 0 END) AS abandoned,
+                AVG(CASE WHEN event <> 'ABANDON' AND talktime_min > 0 THEN talktime_min END) AS aht
+         FROM voice_records
+         WHERE ${periodSub} AND call_date IS NOT NULL AND date(datetime(call_date, '+7 hours')) >= ?`
+      ).bind(START_YEAR, START_YEAR, START_MONTH0, CASN_START).first()
+    ]);
+    const rt = base.responseTime;
+    (gapRes.results || []).forEach(g => {
+      if (g.channel === 'whatsapp' || g.channel === 'email') rt[g.channel] = { avgMin: r2(g.avg), n: Number(g.n) || 0 };
+    });
+    const offered = Number(voiceRow && voiceRow.offered) || 0;
+    const abandoned = Number(voiceRow && voiceRow.abandoned) || 0;
+
+    return Response.json({
+      ...base,
+      end: maxDay,
+      interactions: {
+        total: parsed.length, byChannel: chanCount, types: typeCount,
+        companies: topComps,
+        otherCompanies: restComps.length ? { distinct: restComps.length, count: restComps.reduce((n, c) => n + c.count, 0) } : null,
+        catByDay: flattenDayCat(intCat)
+      },
+      tickets: { total: tixTotal, buckets, excluded, catByDay: flattenDayCat(tixCat) },
+      responseTime: rt,
+      voice: {
+        offered, abandoned, answered: offered - abandoned,
+        scr: offered > 0 ? r2(((offered - abandoned) / offered) * 100) : null,
+        ahtSec: voiceRow && voiceRow.aht != null ? r1(voiceRow.aht * 60) : null
+      },
+      generatedAt: Date.now()
+    });
+  } catch (err) {
+    return Response.json({ error: err.message || String(err) }, { status: 500 });
+  }
+}
+
+export const onRequestGet = (context) => cachedJson(context, () => handleGet(context));

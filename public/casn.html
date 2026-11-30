@@ -224,6 +224,31 @@ function renderTops(){
   document.querySelectorAll('.range-sub').forEach(el => { el.textContent = rangeText(); });
 }
 
+// ---------------------------------------------------------------- Salah isi (detail "CASN" tapi customer category bukan CASN)
+function mismatchCard(scope){
+  const M = data.mismatch || { interactions: 0, tickets: 0, byCategory: [], rows: [], rowsShown: 0 };
+  const isTix = scope === 'tix';
+  const main = isTix ? M.tickets : M.interactions;
+  let html = '<div class="card"><h2>Kemungkinan Salah Isi Customer Category <span class="h-sub">detail sub category mengandung "CASN", tapi customer category bukan CASN</span></h2><div class="card-body">';
+  html += '<div class="grid4">' +
+    '<div class="mini"><div class="m-label">Baris interaksi</div><div class="m-val" style="color:' + (M.interactions ? 'var(--amber)' : 'var(--green)') + '">' + nf(M.interactions) + '</div><div class="m-note">semua channel</div></div>' +
+    '<div class="mini"><div class="m-label">Tiket (escalated)</div><div class="m-val" style="color:' + (M.tickets ? 'var(--amber)' : 'var(--green)') + '">' + nf(M.tickets) + '</div><div class="m-note">bagian dari baris interaksi di samping</div></div>' +
+    '<div class="mini"><div class="m-label">Terhadap total CASN</div><div class="m-val">' + pct(M.interactions, data.interactions.total + M.interactions) + '</div><div class="m-note">dari (interaksi CASN + salah isi)</div></div></div>';
+  if (!M.interactions){
+    return html + '<div class="note">Tidak ada. Semua interaksi dengan detail sub category CASN sudah berkategori CASN sejak ' + esc(dmy(data.start)) + '.</div></div></div>';
+  }
+  if (!isTix && M.byCategory.length){
+    html += '<div class="legend" style="margin-top:14px">' + M.byCategory.map(c => '<span class="lg">Terisi sebagai <b>' + esc(c.cat) + '</b>: ' + nf(c.n) + ' (' + pct(c.n, M.interactions) + ')</span>').join('') + '</div>';
+  }
+  const rows = M.rows.filter(r => !isTix || r.isTicket);
+  html += '<details class="skipped" style="margin-top:14px"><summary style="color:var(--slate);cursor:pointer;font-weight:600">Lihat daftar ' + (isTix ? 'tiket' : 'baris') + ' (' + nf(isTix ? Math.min(M.tickets, rows.length) : M.rowsShown) + (M.interactions > M.rowsShown ? ' terbaru dari ' + nf(M.interactions) : '') + ')</summary>' +
+    '<div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>ID Tiket</th><th>Tanggal</th><th>Channel</th><th>Detail Sub Category</th><th>Customer Category</th><th>Company</th></tr></thead><tbody>' +
+    rows.map(r => '<tr><td>' + esc(r.id) + (r.isTicket ? '' : ' <span class="muted" style="color:var(--slate-soft);font-size:11px">non-tiket</span>') + '</td><td class="num">' + esc(dmy(r.day)) + '</td><td>' + esc(CH_LABEL[r.channel] || r.channel || '—') + '</td><td>' + esc(r.detail) + '</td><td>' + esc(r.customer) + '</td><td>' + esc(r.company || '—') + '</td></tr>').join('') +
+    '</tbody></table></div></details>';
+  html += '<div class="note">Angka ini tidak ikut dihitung di total CASN di atas. Daftar membantu koreksi ke agent helpdesk. Customer category "Non CASN" juga dianggap tidak sesuai kalau detail-nya CASN.</div></div></div>';
+  return html;
+}
+
 // ---------------------------------------------------------------- Tab Interaksi
 function renderInteraksi(){
   const I = data.interactions, total = I.total;
@@ -282,6 +307,7 @@ function renderInteraksi(){
         '<div class="mini"><div class="m-label" style="color:' + TYPE_COLOR[k] + '">' + k + '</div><div class="m-val">' + pct(T[k], total) + '</div><div class="m-note">' + nf(T[k]) + ' interaksi</div></div>').join('') + '</div>';
   } else html += '<div class="empty">Belum ada interaksi CASN.</div>';
   html += '</div></div>';
+  html += mismatchCard('int');
   return html;
 }
 
@@ -333,6 +359,7 @@ function renderTiket(){
   html += '</div></div>';
 
   html += '<div class="card"><h2>Top Kategori Tiket CASN <span class="h-sub range-sub"></span></h2><div class="card-body">' + filterBar() + '<div id="top-tix"></div></div></div>';
+  html += mismatchCard('tix');
   return html;
 }
 

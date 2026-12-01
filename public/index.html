@@ -1772,7 +1772,7 @@ function setSaveProgress(pct, label){
   fill.style.width = Math.round(pct) + '%';
   lbl.textContent = (label || '') + Math.round(pct) + '%';
 }
-const SAVE_UPLOAD_CHUNK = 250; // rows per HTTP call to /api/periods/chunk
+const SAVE_UPLOAD_CHUNK = 50; // rows per HTTP call to /api/periods/chunk (kecil supaya CPU per request di bawah batas Worker plan gratis, error 1102)
 function flattenGaps(gapsByChannel){
   const out = [];
   Object.entries(gapsByChannel || {}).forEach(([chan, arr]) => {

@@ -313,28 +313,28 @@
       </table>
     </div>
 
-    <div class="card" id="ru-top-em-kp">
+    <div class="card wide" id="ru-top-em-kp">
       <h2 class="ru-top-title"></h2>
       <table>
         <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
-    <div class="card" id="ru-top-ds-kp">
+    <div class="card wide" id="ru-top-ds-kp">
       <h2 class="ru-top-title"></h2>
       <table>
         <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
-    <div class="card" id="ru-top-em-info">
+    <div class="card wide" id="ru-top-em-info">
       <h2 class="ru-top-title"></h2>
       <table>
         <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
-    <div class="card" id="ru-top-ds-info">
+    <div class="card wide" id="ru-top-ds-info">
       <h2 class="ru-top-title"></h2>
       <table>
         <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
@@ -692,6 +692,33 @@ function computeTopCategories(currRows, prevRows, n){
   return { informasi: withPrev(informasi), keluhanPermintaan: withPrev(keluhanPermintaan) };
 }
 
+// Agent kadang mengisi detail sub category dengan awalan "CASN-" / "CASN METEL-" untuk kategori yang sama
+// (human error, mis. "Tidak bisa Reset Password" vs "CASN METEL-Tidak bisa Reset Password"). Khusus tabel top kategori
+// ringkasan, kategori seperti itu digabung: awalan CASN dibuang, huruf besar/kecil dan tanda baca diabaikan saat mencocokkan.
+const CASN_PREFIX_RE = /^\s*casn\b(?:\s*metel\b)?\s*[-–—:]*\s*/i;
+function stripCasnPrefix(t){ return String(t == null ? '' : t).replace(CASN_PREFIX_RE, '').trim(); }
+function catMatchKey(t){ return stripCasnPrefix(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function buildMergedCombos(rows){
+  const groups = {};
+  (rows || []).forEach(r => {
+    const main = (r.mainCategory || '').toString().trim() || '-';
+    const sub = stripCasnPrefix(r.subCategoryRaw) || '-';
+    const det = stripCasnPrefix(r.detailSubCategory) || '-';
+    const key = main.toLowerCase() + '|' + catMatchKey(sub) + '|' + catMatchKey(det);
+    const label = `${main} - ${sub} - ${det}`;
+    const g = groups[key] || (groups[key] = { count: 0, variants: {} });
+    g.count++;
+    g.variants[label] = (g.variants[label] || 0) + 1;
+  });
+  const out = {};
+  Object.keys(groups).forEach(k => {
+    const g = groups[k];
+    // tampilkan penulisan yang paling sering dipakai
+    const label = Object.keys(g.variants).sort((a, b) => g.variants[b] - g.variants[a] || a.localeCompare(b, 'id'))[0];
+    out[k] = { label, count: g.count };
+  });
+  return out;
+}
 // ---- Top kategori per produk (E-Meterai / Digital Sign), dibandingkan dengan bulan sebelumnya ----
 // group: 'kp' = Keluhan & Permintaan, 'info' = Informasi. Label = main - sub - detail.
 // Peringkat dibandingkan dengan urutan kategori yang sama di bulan sebelumnya (produk & kelompok yang sama).
@@ -700,14 +727,15 @@ function computeTopByProduct(currRows, prevRows, product, group, n){
   const rank = (rows) => {
     if (!rows) return null;
     const scoped = rows.filter(r => r.category === product && mains.indexOf((r.mainCategory || '').toString().trim().toLowerCase()) !== -1);
-    const combos = Object.values(buildCategoryCombos(scoped)).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+    const merged = buildMergedCombos(scoped);
+    const combos = Object.keys(merged).map(k => ({ key: k, label: merged[k].label, count: merged[k].count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
     const pos = {};
-    combos.forEach((c, i) => { pos[c.label] = { count: c.count, rank: i + 1 }; });
+    combos.forEach((c, i) => { pos[c.key] = { count: c.count, rank: i + 1 }; });
     return { combos, pos };
   };
   const cur = rank(currRows), prv = rank(prevRows);
   return cur.combos.slice(0, n).map((c, i) => {
-    const p = prv ? prv.pos[c.label] : null;
+    const p = prv ? prv.pos[c.key] : null;
     return { rank: i + 1, label: c.label, count: c.count, prevCount: prv ? (p ? p.count : 0) : null, prevRank: p ? p.rank : null, hasPrev: !!prv };
   });
 }

@@ -93,6 +93,14 @@
   .btn.on{ background:var(--teal); border-color:var(--teal); color:#fff; }
   .link-btn{ background:none; border:0; color:var(--teal); font-family:inherit; font-size:12.5px; font-weight:600; cursor:pointer; padding:10px 0 0; }
 
+  .daychart{ overflow-x:auto; padding:4px 0 6px; }
+  .daychart svg{ display:block; }
+  .daychart .bar{ cursor:pointer; }
+  .daychart .bar:hover{ opacity:.8; }
+  .daychart .sel{ stroke:var(--ink); stroke-width:1.5; fill:none; }
+  .dd-box{ margin-top:12px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:#fbfcfd; font-size:12.5px; color:var(--slate); }
+  .dd-box .dd-t{ font-weight:700; color:var(--ink); margin-bottom:6px; }
+  .dd-box table{ font-size:12.5px; } .dd-box th,.dd-box td{ padding:5px 10px; }
   .empty{ padding:40px 20px; text-align:center; color:var(--slate-soft); font-size:13.5px; }
   .warn{ background:var(--amber-soft); border:1px solid #ecd49a; color:#7a5510; border-radius:10px; padding:10px 14px; font-size:12.5px; margin-bottom:16px; line-height:1.5; }
   .spinner{ display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--teal); border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px; margin-right:8px; }
@@ -249,6 +257,85 @@ function mismatchCard(scope){
   return html;
 }
 
+// ---------------------------------------------------------------- Grafik interaksi harian
+const DAY_ABBR = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
+let selDay = '';
+function isoAdd(iso, n){ const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dailyModel(){
+  const rows = data.interactions.daily || [];
+  if (!rows.length) return null;
+  const last = data.end || rows[rows.length - 1].d;
+  const byDay = {}; const chans = new Set();
+  rows.forEach(r => { (byDay[r.d] ||= {})[r.channel] = r.n; chans.add(r.channel); });
+  const order = CH_ORDER.filter(c => chans.has(c)).concat(Array.from(chans).filter(c => CH_ORDER.indexOf(c) === -1).sort());
+  const days = [];
+  for (let d = data.start; d <= last; d = isoAdd(d, 1)){
+    const parts = byDay[d] || {};
+    const total = order.reduce((n, c) => n + (parts[c] || 0), 0);
+    const dow = new Date(d + 'T00:00:00Z').getUTCDay();
+    days.push({ d, parts, total, dow, weekend: dow === 0 || dow === 6 });
+  }
+  const avg = (list) => list.length ? list.reduce((n, x) => n + x.total, 0) / list.length : 0;
+  return { days, order, avgWd: avg(days.filter(x => !x.weekend)), avgWe: avg(days.filter(x => x.weekend)) };
+}
+function niceMax(v){
+  // kelipatan 4 supaya 4 garis bantu jatuh di angka bulat; untuk angka besar pakai langkah "bagus"
+  if (v <= 20) return 4 * Math.ceil(v / 4);
+  const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
+  const steps = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10];
+  return steps.find(x => f <= x + 1e-9) * p;
+}
+function dailyCard(){
+  const m = dailyModel();
+  let html = '<div class="card"><h2>Grafik Interaksi Harian CASN <span class="h-sub">klik batang untuk melihat top kategori hari itu</span></h2><div class="card-body">';
+  if (!m) return html + '<div class="empty">Belum ada interaksi CASN.</div></div></div>';
+  const n = m.days.length, barW = 22, gap = 6, padL = 38, padT = 22, padB = 44, H = 250;
+  const innerH = H - padT - padB, W = padL + n * (barW + gap) + gap;
+  const top = niceMax(Math.max.apply(null, m.days.map(x => x.total).concat([1])));
+  let g = '', bars = '', lbl = '';
+  for (let i = 0; i <= 4; i++){
+    const v = top * i / 4, y = padT + innerH - (v / top) * innerH;
+    g += '<line x1="' + padL + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="' + (i ? '#e8edf2' : '#d9e0e8') + '"/>' +
+         '<text x="' + (padL - 6) + '" y="' + (y + 3.5) + '" text-anchor="end" font-size="10" fill="#6b7a8f">' + nf(Math.round(v * 10) / 10) + '</text>';
+  }
+  m.days.forEach((x, i) => {
+    const bx = padL + gap + i * (barW + gap);
+    let yy = padT + innerH;
+    const tip = dmy(x.d) + ' (' + DAY_ABBR[x.dow] + ')\nTotal: ' + nf(x.total) + m.order.filter(c => x.parts[c]).map(c => '\n' + (CH_LABEL[c] || c) + ': ' + nf(x.parts[c])).join('');
+    let seg = '';
+    m.order.forEach(c => {
+      const v = x.parts[c] || 0; if (!v) return;
+      const h = Math.max(1, v / top * innerH); yy -= h;
+      seg += '<rect x="' + bx + '" y="' + yy + '" width="' + barW + '" height="' + h + '" fill="' + chColor(c) + '"/>';
+    });
+    const hit = '<rect x="' + (bx - 3) + '" y="' + padT + '" width="' + (barW + 6) + '" height="' + (innerH + 1) + '" fill="transparent"/>';
+    bars += '<g class="bar" data-day="' + x.d + '"><title>' + esc(tip) + '</title>' + hit + seg +
+      (x.d === selDay ? '<rect class="sel" x="' + (bx - 1.5) + '" y="' + (yy - 1.5) + '" width="' + (barW + 3) + '" height="' + (padT + innerH - yy + 3) + '" rx="2"/>' : '') + '</g>';
+    if (x.total) bars += '<text x="' + (bx + barW / 2) + '" y="' + (yy - 5) + '" text-anchor="middle" font-size="10" font-weight="600" fill="#425066" pointer-events="none">' + nf(x.total) + '</text>';
+    const col = x.weekend ? '#c0392b' : '#6b7a8f', fw = x.weekend ? 700 : 400;
+    lbl += '<text x="' + (bx + barW / 2) + '" y="' + (H - padB + 15) + '" text-anchor="middle" font-size="9.5" fill="' + col + '" font-weight="' + fw + '">' + DAY_ABBR[x.dow] + '</text>' +
+           '<text x="' + (bx + barW / 2) + '" y="' + (H - padB + 28) + '" text-anchor="middle" font-size="9.5" fill="' + col + '" font-weight="' + fw + '">' + Number(x.d.slice(8)) + '</text>';
+    if (i === 0 || x.d.slice(8) === '01') lbl += '<text x="' + (bx + barW / 2) + '" y="' + (H - padB + 41) + '" text-anchor="middle" font-size="9.5" fill="#425066" font-weight="700">' + MON[Number(x.d.slice(5, 7)) - 1] + '</text>';
+  });
+  html += '<div class="legend" style="margin:0 0 6px;justify-content:space-between"><span style="display:flex;flex-wrap:wrap;gap:8px 18px">' +
+    m.order.map(c => '<span class="lg"><i style="background:' + chColor(c) + '"></i>' + esc(CH_LABEL[c] || c) + '</span>').join('') + '</span>' +
+    '<span><b>Rata-rata weekday: ' + nf(Math.round(m.avgWd)) + '</b> &nbsp;|&nbsp; <b>weekend: ' + nf(Math.round(m.avgWe)) + '</b></span></div>' +
+    '<div class="daychart"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per hari">' + g + bars + lbl + '</svg></div>' +
+    '<div id="day-drill"></div>' +
+    '<div class="note">Tanggal dibaca dalam WIB, dihitung dari 27 Nov 2026. Hari tanpa interaksi tetap ditampilkan. Label tanggal merah = Sabtu/Minggu.</div></div></div>';
+  return html;
+}
+function dayDrill(day){
+  const el = $('day-drill'); if (!el) return;
+  if (!day){ el.innerHTML = ''; return; }
+  const m = dailyModel(), x = m && m.days.find(z => z.d === day);
+  const cats = (data.interactions.catByDay || []).filter(r => r.d === day).sort((a, b) => b.n - a.n || a.cat.localeCompare(b.cat)).slice(0, 10);
+  const total = x ? x.total : 0;
+  el.innerHTML = '<div class="dd-box"><div class="dd-t">' + esc(dmy(day)) + ' — ' + nf(total) + ' interaksi' +
+    (x ? ' (' + m.order.filter(c => x.parts[c]).map(c => esc(CH_LABEL[c] || c) + ' ' + nf(x.parts[c])).join(', ') + ')' : '') + '</div>' +
+    (cats.length ? '<table><tbody>' + cats.map((c, i) => '<tr><td>' + (i + 1) + '.</td><td>' + esc(c.cat) + '</td><td class="num">' + nf(c.n) + '</td><td class="num">' + pct(c.n, total) + '</td></tr>').join('') + '</tbody></table>' : '<span>Tidak ada interaksi CASN pada hari ini.</span>') + '</div>';
+}
+
 // ---------------------------------------------------------------- Tab Interaksi
 function renderInteraksi(){
   const I = data.interactions, total = I.total;
@@ -266,6 +353,8 @@ function renderInteraksi(){
   html += '<div class="totals"><div class="tcard main"><div class="t-label">Total Interaksi CASN</div><div class="t-val">' + nf(total) + '</div><div class="t-note">semua channel</div></div>' +
     chans.map(k => '<div class="tcard"><div class="t-label"><span class="t-dot" style="background:' + chColor(k) + '"></span>' + esc(CH_LABEL[k] || k) + '</div><div class="t-val">' + nf(I.byChannel[k]) +
       '</div><div class="t-note">' + pct(I.byChannel[k], total) + ' dari total</div></div>').join('') + '</div>';
+
+  html += dailyCard();
 
   // voice answered / abandon
   const V = data.voice;
@@ -374,6 +463,12 @@ document.addEventListener('click', (e) => {
   const r = e.target.closest('button[data-f=reset]');
   if (r){ fFrom = ''; fTo = ''; renderTops(); return; }
   if (e.target.id === 'comp-toggle'){ showAllComp = !showAllComp; const c = e.target.closest('.card'); c.outerHTML = renderCompanies(); return; }
+  const bar = e.target.closest('[data-day]');
+  if (bar){
+    selDay = selDay === bar.dataset.day ? '' : bar.dataset.day;
+    const keep = window.scrollY; $('tab-int').innerHTML = renderInteraksi(); renderTops(); dayDrill(selDay); window.scrollTo(0, keep);
+    return;
+  }
   const tb = e.target.closest('.tab');
   if (tb){
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === tb));

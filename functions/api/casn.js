@@ -77,7 +77,7 @@ async function handleGet(context) {
 
     const base = {
       start: CASN_START, end: null, periods: periods.length,
-      interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [] },
+      interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [], daily: [] },
       tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [] },
       responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
       voice: { offered: 0, answered: 0, abandoned: 0, scr: null, ahtSec: null },
@@ -163,6 +163,7 @@ async function handleGet(context) {
     };
 
     const chanCount = {}, typeCount = {}, compMap = new Map();
+    const dailyMap = new Map(); // 'YYYY-MM-DD\u0001channel' -> jumlah interaksi
     const intCat = new Map(), tixCat = new Map();
     const buckets = base.tickets.buckets;
     let tixTotal = 0, excluded = 0, maxDay = null;
@@ -171,6 +172,7 @@ async function handleGet(context) {
       if (!maxDay || day > maxDay) maxDay = day;
       const chan = clean(t.channel).toLowerCase() || 'lainnya';
       chanCount[chan] = (chanCount[chan] || 0) + 1;
+      { const dk = day + '\u0001' + chan; dailyMap.set(dk, (dailyMap.get(dk) || 0) + 1); }
       const type = typeLabel(t.main_category);
       typeCount[type] = (typeCount[type] || 0) + 1;
       const comp = clean(t.company) || '(Tanpa company)';
@@ -241,7 +243,8 @@ async function handleGet(context) {
         total: parsed.length, byChannel: chanCount, types: typeCount,
         companies: topComps,
         otherCompanies: restComps.length ? { distinct: restComps.length, count: restComps.reduce((n, c) => n + c.count, 0) } : null,
-        catByDay: flattenDayCat(intCat)
+        catByDay: flattenDayCat(intCat),
+        daily: Array.from(dailyMap, ([k, n]) => { const [d, channel] = k.split('\u0001'); return { d, channel, n }; }).sort((a, b) => a.d.localeCompare(b.d))
       },
       tickets: { total: tixTotal, buckets, excluded, catByDay: flattenDayCat(tixCat) },
       mismatch,

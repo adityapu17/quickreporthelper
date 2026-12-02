@@ -5,6 +5,7 @@
 // CASN_START dibuang — jadi upload bulan Desember otomatis terakumulasi dari 27 Nov.
 //
 // Interaksi CASN = baris tabel `tickets` yang kolom customer_category-nya "CASN".
+// Channel 'manual' (WhatsApp Group, input manual) TIDAK dihitung sebagai interaksi CASN.
 // Tiket CASN     = interaksi CASN yang escalated (sama seperti halaman Ticketing).
 // Salah isi = detail_sub_category mengandung "CASN" tapi customer_category bukan CASN (human error agent).
 // Tanggal interaksi: date_start (date_open untuk channel manual), dibaca dalam WIB.
@@ -81,7 +82,7 @@ async function handleGet(context) {
       tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [] },
       responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
       voice: { offered: 0, answered: 0, abandoned: 0, scr: null, ahtSec: null },
-      mismatch: { interactions: 0, tickets: 0, byCategory: [], rows: [], rowsShown: 0 },
+      mismatch: { interactions: 0, tickets: 0, byCategory: [], byAgent: [], agentColumn: null, rows: [], rowsShown: 0 },
       generatedAt: Date.now()
     };
     if (!periods.length) return Response.json(base);
@@ -98,7 +99,7 @@ async function handleGet(context) {
     for (let i = 0; i < ids.length; i += 80) {
       const part = ids.slice(i, i + 80);
       const sql = 'SELECT id, channel, main_category, sub_category_raw, detail_sub_category, escalated, date_start, date_open, company, customer_category, raw_json ' +
-                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(customer_category, '')) LIKE '%casn%'";
+                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(customer_category, '')) LIKE '%casn%' AND lower(COALESCE(channel, '')) <> 'manual'";
       const { results } = await env.DB.prepare(sql).bind(...part).all();
       (results || []).forEach(r => rows.push(r));
     }
@@ -121,7 +122,7 @@ async function handleGet(context) {
     for (let i = 0; i < ids.length; i += 80) {
       const part = ids.slice(i, i + 80);
       const sql = 'SELECT id, channel, main_category, sub_category_raw, detail_sub_category, escalated, date_start, date_open, company, customer_category, raw_json ' +
-                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(detail_sub_category, '')) LIKE '%casn%'";
+                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(detail_sub_category, '')) LIKE '%casn%' AND lower(COALESCE(channel, '')) <> 'manual'";
       const { results } = await env.DB.prepare(sql).bind(...part).all();
       (results || []).forEach(r => mmRows.push(r));
     }
@@ -139,7 +140,7 @@ async function handleGet(context) {
     const cols = resolveColumns(Array.from(keySet), config);
     const escKey = Array.from(keySet).find(k => norm(k) === norm(escHeader)) || null;
 
-    const mmCat = new Map(), mmList = [];
+    const mmCat = new Map(), mmList = [], mmAgent = new Map();
     let mmTickets = 0;
     for (const { t, raw, day } of mmParsed) {
       const cat = clean(t.customer_category) || '(Kosong)';
@@ -148,7 +149,12 @@ async function handleGet(context) {
       let isTix = escVal === 'escalated' || t.escalated === 1;
       if (isTix && cols.ticket_unit && excludeValue && norm(raw[cols.ticket_unit]).includes(excludeValue)) isTix = false; // sama dgn hitungan tiket CASN
       if (isTix) mmTickets++;
+      const agent = (cols.ticket_created_by ? clean(raw[cols.ticket_created_by]) : '') || '(Tanpa nama agent)';
+      const ak = agent.toLowerCase();
+      if (!mmAgent.has(ak)) mmAgent.set(ak, { name: agent, n: 0, tickets: 0 });
+      const ag = mmAgent.get(ak); ag.n++; if (isTix) ag.tickets++;
       mmList.push({
+        agent,
         id: clean(cols.ticket_id ? raw[cols.ticket_id] : '') || String(t.id),
         rowId: t.id, day, channel: clean(t.channel).toLowerCase(), isTicket: isTix,
         detail: clean(t.detail_sub_category), customer: cat, company: clean(t.company)
@@ -159,6 +165,8 @@ async function handleGet(context) {
     const mismatch = {
       interactions: mmParsed.length, tickets: mmTickets,
       byCategory: Array.from(mmCat, ([cat, n]) => ({ cat, n })).sort((a, b) => b.n - a.n || a.cat.localeCompare(b.cat)),
+      agentColumn: cols.ticket_created_by || null,
+      byAgent: Array.from(mmAgent.values()).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 20),
       rows: mmList.slice(0, MM_MAX), rowsShown: Math.min(mmList.length, MM_MAX)
     };
 
@@ -262,5 +270,5 @@ async function handleGet(context) {
 }
 
 // Naikkan CASN_REV setiap kali bentuk respons berubah (field baru dsb.), supaya cache lama tidak terpakai.
-const CASN_REV = 3;
+const CASN_REV = 4;
 export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), CASN_REV);

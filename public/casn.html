@@ -121,7 +121,7 @@
       <button id="btn-bot" aria-label="Bantuan" title="Bantuan"><img src="/help-icon.png" alt="Bantuan"></button>
       <div class="bot-bubble" id="bot-bubble">
         <b>Cara pakai halaman ini</b>
-        Data otomatis diambil dari semua bulan yang sudah tersimpan di database, mulai 27 Nov 2026. Upload bulan berikutnya di menu Monthly, halaman ini ikut bertambah. Tab Interaksi untuk semua interaksi CASN, tab Tiket untuk tiket escalated CASN. Filter tanggal hanya berlaku untuk Top Kategori.
+        Data otomatis diambil dari semua bulan yang sudah tersimpan di database, mulai 27 Nov 2026. Upload bulan berikutnya di menu Monthly, halaman ini ikut bertambah. Tab Interaksi untuk semua interaksi CASN (tidak termasuk channel manual / WhatsApp Group), tab Tiket untuk tiket escalated CASN. Filter tanggal hanya berlaku untuk Top Kategori.
       </div>
     </div>
     <button id="btn-logout">Logout</button>
@@ -248,10 +248,22 @@ function mismatchCard(scope){
   if (!isTix && M.byCategory.length){
     html += '<div class="legend" style="margin-top:14px">' + M.byCategory.map(c => '<span class="lg">Terisi sebagai <b>' + esc(c.cat) + '</b>: ' + nf(c.n) + ' (' + pct(c.n, M.interactions) + ')</span>').join('') + '</div>';
   }
+  // top agent yang paling banyak salah isi
+  const ag = (M.byAgent || []).slice().sort((a, b) => isTix ? (b.tickets - a.tickets || b.n - a.n) : (b.n - a.n || b.tickets - a.tickets)).filter(a => !isTix || a.tickets > 0).slice(0, 10);
+  const agTotal = isTix ? M.tickets : M.interactions;
+  html += '<div style="margin-top:16px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--slate-soft)">Top agent yang paling banyak salah isi</div>';
+  if (!M.agentColumn){
+    html += '<div class="warn" style="margin-top:8px">Kolom nama agent tidak ditemukan di data tiket. Isi nama kolomnya di Setting → Konfigurasi Kolom pada "ticket_created_by" (Dibuat / Dibuka oleh), lalu upload ulang file ticket.</div>';
+  } else if (ag.length){
+    const mx = isTix ? ag[0].tickets : ag[0].n;
+    html += '<div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>#</th><th>Agent</th><th class="num">' + (isTix ? 'Tiket salah isi' : 'Salah isi') + '</th><th class="num">%</th>' + (isTix ? '' : '<th class="num">Jadi tiket</th>') + '<th class="barcell"></th></tr></thead><tbody>' +
+      ag.map((a, i) => { const v = isTix ? a.tickets : a.n; return '<tr><td class="rank">' + (i + 1) + '</td><td>' + esc(a.name) + '</td><td class="num">' + nf(v) + '</td><td class="num">' + pct(v, agTotal) + '</td>' + (isTix ? '' : '<td class="num">' + nf(a.tickets) + '</td>') +
+        '<td class="barcell"><div class="hbar"><span style="width:' + Math.max(2, Math.round(v / mx * 100)) + '%;background:var(--amber)"></span></div></td></tr>'; }).join('') + '</tbody></table></div>';
+  }
   const rows = M.rows.filter(r => !isTix || r.isTicket);
   html += '<details class="skipped" style="margin-top:14px"><summary style="color:var(--slate);cursor:pointer;font-weight:600">Lihat daftar ' + (isTix ? 'tiket' : 'baris') + ' (' + nf(isTix ? Math.min(M.tickets, rows.length) : M.rowsShown) + (M.interactions > M.rowsShown ? ' terbaru dari ' + nf(M.interactions) : '') + ')</summary>' +
-    '<div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>ID Tiket</th><th>Tanggal</th><th>Channel</th><th>Detail Sub Category</th><th>Customer Category</th><th>Company</th></tr></thead><tbody>' +
-    rows.map(r => '<tr><td>' + esc(r.id) + (r.isTicket ? '' : ' <span class="muted" style="color:var(--slate-soft);font-size:11px">non-tiket</span>') + '</td><td class="num">' + esc(dmy(r.day)) + '</td><td>' + esc(CH_LABEL[r.channel] || r.channel || '—') + '</td><td>' + esc(r.detail) + '</td><td>' + esc(r.customer) + '</td><td>' + esc(r.company || '—') + '</td></tr>').join('') +
+    '<div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>ID Tiket</th><th>Tanggal</th><th>Channel</th><th>Detail Sub Category</th><th>Customer Category</th><th>Agent</th><th>Company</th></tr></thead><tbody>' +
+    rows.map(r => '<tr><td>' + esc(r.id) + (r.isTicket ? '' : ' <span class="muted" style="color:var(--slate-soft);font-size:11px">non-tiket</span>') + '</td><td class="num">' + esc(dmy(r.day)) + '</td><td>' + esc(CH_LABEL[r.channel] || r.channel || '—') + '</td><td>' + esc(r.detail) + '</td><td>' + esc(r.customer) + '</td><td>' + esc(r.agent || '—') + '</td><td>' + esc(r.company || '—') + '</td></tr>').join('') +
     '</tbody></table></div></details>';
   html += '<div class="note">Angka ini tidak ikut dihitung di total CASN di atas. Daftar membantu koreksi ke agent helpdesk. Customer category "Non CASN" juga dianggap tidak sesuai kalau detail-nya CASN.</div></div></div>';
   return html;

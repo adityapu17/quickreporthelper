@@ -296,9 +296,9 @@
     </div>
 
     <div class="card wide" id="ht-sample-card">
-      <h2>Sample Handling Tercepat &amp; Terlama <span id="ht-sample-channel-label"></span></h2>
+      <h2>Sample Handling Time per Klasifikasi <span id="ht-sample-channel-label"></span></h2>
       <table>
-        <thead><tr><th></th><th>Date</th><th>Time</th><th>Kategori</th><th class="num">Duration (min)</th><th>PIC</th></tr></thead>
+        <thead><tr><th>Klasifikasi</th><th>Date</th><th>Time</th><th>Kategori</th><th class="num">Duration (min)</th><th>PIC</th></tr></thead>
         <tbody id="ht-sample-body"></tbody>
       </table>
     </div>
@@ -916,15 +916,32 @@ function computeHandlingTime(rows){
   const over3 = total - under3;
   const under10 = items.filter(r => r.durMin < 10).length;
   const over10 = total - under10;
-  let fastest = items[0], slowest = items[0];
-  items.forEach(r => { if (r.durMin < fastest.durMin) fastest = r; if (r.durMin > slowest.durMin) slowest = r; });
+  // Sample per klasifikasi: baris dengan durasi median di tiap kelompok (mewakili kelompoknya, hasilnya selalu sama).
+  // <3 dan <10 (juga >3 dan >10) saling beririsan, jadi baris yang sudah dipakai klasifikasi sebelumnya
+  // dilewati agar keempat sample berbeda (kalau memang masih ada pilihan lain).
+  const used = new Set();
+  const pickMedian = (group) => {
+    if (!group.length) return null;
+    const sorted = group.slice().sort((a, b) => a.durMin - b.durMin);
+    const fresh = sorted.filter(r => !used.has(r));
+    const pool = fresh.length ? fresh : sorted;
+    const pick = pool[Math.floor((pool.length - 1) / 2)];
+    used.add(pick);
+    return pick;
+  };
+  const samples = [
+    { label: 'Handling time &lt; 3 Min',  row: pickMedian(items.filter(r => r.durMin < 3)) },
+    { label: 'Handling time &gt; 3 Min',  row: pickMedian(items.filter(r => r.durMin >= 3)) },
+    { label: 'Handling time &lt; 10 Min', row: pickMedian(items.filter(r => r.durMin < 10)) },
+    { label: 'Handling time &gt; 10 Min', row: pickMedian(items.filter(r => r.durMin >= 10)) }
+  ];
   return {
     total,
     under3, under3Pct: (under3/total)*100,
     over3, over3Pct: (over3/total)*100,
     under10, under10Pct: (under10/total)*100,
     over10, over10Pct: (over10/total)*100,
-    fastest, slowest
+    samples
   };
 }
 
@@ -1485,9 +1502,10 @@ function render(){
       htNarr.innerHTML = `Dari total <b>${fmtNum(ht.total,0)} interaksi</b> pada channel <b>${label}</b>, sebanyak <b>${fmtInt(ht.over3)} interaksi (${ht.over3Pct.toFixed(2)}%)</b> memiliki handling time lebih dari 3 menit, sementara <b>${fmtInt(ht.under10)} interaksi (${ht.under10Pct.toFixed(2)}%)</b> terselesaikan dalam waktu kurang dari 10 menit.`;
       const fmtDateShort = d => d.getDate() + '-' + MONTH_ABBR[d.getMonth()];
       const fmtTimeShort = d => String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
-      const rowHtml = (r, tag) => `
-        <tr><td class="label">${tag}</td><td>${fmtDateShort(r.dateStart)}</td><td>${fmtTimeShort(r.dateStart)}</td><td>${r.detail || '-'}</td><td class="num">${r.durMin.toFixed(2)}</td><td>${r.pic || '-'}</td></tr>`;
-      htSampleBody.innerHTML = rowHtml(ht.fastest, 'Tercepat') + rowHtml(ht.slowest, 'Terlama');
+      const rowHtml = (smp) => smp.row
+        ? `<tr><td class="label">${smp.label}</td><td>${fmtDateShort(smp.row.dateStart)}</td><td>${fmtTimeShort(smp.row.dateStart)}</td><td>${smp.row.detail || '-'}</td><td class="num">${smp.row.durMin.toFixed(2)}</td><td>${smp.row.pic || '-'}</td></tr>`
+        : `<tr><td class="label">${smp.label}</td><td colspan="5" style="color:var(--slate-soft);">Tidak ada interaksi pada klasifikasi ini.</td></tr>`;
+      htSampleBody.innerHTML = ht.samples.map(rowHtml).join('');
     } else {
       htBody.innerHTML = '<tr><td class="label" colspan="3">Data date_start_interaction / date_end_interaction tidak tersedia.</td></tr>';
       htNarr.innerHTML = '';

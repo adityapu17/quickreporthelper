@@ -261,4 +261,6 @@ async function handleGet(context) {
   }
 }
 
-export const onRequestGet = (context) => cachedJson(context, () => handleGet(context));
+// Naikkan CASN_REV setiap kali bentuk respons berubah (field baru dsb.), supaya cache lama tidak terpakai.
+const CASN_REV = 3;
+export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), CASN_REV);

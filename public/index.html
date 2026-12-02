@@ -313,6 +313,35 @@
       </table>
     </div>
 
+    <div class="card" id="ru-top-em-kp">
+      <h2 class="ru-top-title"></h2>
+      <table>
+        <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="card" id="ru-top-ds-kp">
+      <h2 class="ru-top-title"></h2>
+      <table>
+        <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="card" id="ru-top-em-info">
+      <h2 class="ru-top-title"></h2>
+      <table>
+        <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="card" id="ru-top-ds-info">
+      <h2 class="ru-top-title"></h2>
+      <table>
+        <thead><tr><th>No</th><th>Kategori (Main - Sub - Detail)</th><th class="num ru-top-prevh">Bulan Lalu</th><th class="num">Total</th><th class="num">Change (%)</th><th class="num">Peringkat</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
     <div class="card">
       <h2>Total Interaksi dari Pemungut</h2>
       <div id="ru-pemungut-container" style="padding:16px 20px; font-size:14px;"></div>
@@ -661,6 +690,50 @@ function computeTopCategories(currRows, prevRows, n){
     prevCount: prevCombos && prevCombos[c.label] ? prevCombos[c.label].count : null
   }));
   return { informasi: withPrev(informasi), keluhanPermintaan: withPrev(keluhanPermintaan) };
+}
+
+// ---- Top kategori per produk (E-Meterai / Digital Sign), dibandingkan dengan bulan sebelumnya ----
+// group: 'kp' = Keluhan & Permintaan, 'info' = Informasi. Label = main - sub - detail.
+// Peringkat dibandingkan dengan urutan kategori yang sama di bulan sebelumnya (produk & kelompok yang sama).
+function computeTopByProduct(currRows, prevRows, product, group, n){
+  const mains = group === 'info' ? ['informasi'] : ['keluhan', 'permintaan'];
+  const rank = (rows) => {
+    if (!rows) return null;
+    const scoped = rows.filter(r => r.category === product && mains.indexOf((r.mainCategory || '').toString().trim().toLowerCase()) !== -1);
+    const combos = Object.values(buildCategoryCombos(scoped)).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+    const pos = {};
+    combos.forEach((c, i) => { pos[c.label] = { count: c.count, rank: i + 1 }; });
+    return { combos, pos };
+  };
+  const cur = rank(currRows), prv = rank(prevRows);
+  return cur.combos.slice(0, n).map((c, i) => {
+    const p = prv ? prv.pos[c.label] : null;
+    return { rank: i + 1, label: c.label, count: c.count, prevCount: prv ? (p ? p.count : 0) : null, prevRank: p ? p.rank : null, hasPrev: !!prv };
+  });
+}
+function rankMoveCell(it){
+  if (!it.hasPrev) return { text: '-', cls: 'growth-flat' };
+  if (it.prevRank === null) return { text: 'NEW', cls: 'growth-up' };
+  const d = it.prevRank - it.rank; // positif = naik peringkat
+  if (d > 0) return { text: '▲ ' + d, cls: 'growth-up' };
+  if (d < 0) return { text: '▼ ' + Math.abs(d), cls: 'growth-down' };
+  return { text: '=', cls: 'growth-flat' };
+}
+function renderRollupTop(cardId, product, group, n, currRows, prevRows, currLabel, prevLabel){
+  const card = document.getElementById(cardId);
+  if (!card) return;
+  const items = computeTopByProduct(currRows, prevRows, product, group, n);
+  card.querySelector('.ru-top-title').textContent = 'Top ' + n + ' ' + (group === 'info' ? 'Informasi' : 'Keluhan & Permintaan') + ' ' + product + ' ' + currLabel;
+  card.querySelector('.ru-top-prevh').textContent = prevRows ? prevLabel : prevLabel + ' (-)';
+  const body = card.querySelector('tbody');
+  if (!items.length){ body.innerHTML = '<tr><td colspan="6" class="label">Tidak ada data.</td></tr>'; return; }
+  body.innerHTML = items.map(it => {
+    const g = growthCell(it.count, it.prevCount);
+    const rk = rankMoveCell(it);
+    const prevTxt = it.prevCount === null ? '-' : fmtInt(it.prevCount);
+    // kategori baru (tidak ada di bulan lalu): persen tidak bisa dihitung, ditandai NEW di kolom peringkat
+    return `<tr><td class="label">${it.rank}</td><td>${popEsc(it.label)}</td><td class="num">${prevTxt}</td><td class="num"><b>${fmtInt(it.count)}</b></td><td class="num ${g.cls}">${g.text}</td><td class="num ${rk.cls}">${rk.text}</td></tr>`;
+  }).join('');
 }
 
 // ---- Rollup across all channels: E-Meterai & Digital Sign summary view ----
@@ -1248,6 +1321,11 @@ function renderRollup(){
     const g = growthCell(currStats.total, prevStats ? prevStats.total : null);
     return `<tr><td class="label">Total Interaksi</td><td class="num">${prevStats ? fmtNum(prevStats.total,0) : '-'}</td><td class="num">${fmtNum(currStats.total,0)}</td><td class="num ${g.cls}">${g.text}</td></tr>`;
   })();
+
+  renderRollupTop('ru-top-em-kp', 'E-Meterai', 'kp', 10, currRows, prevRows, currLabel, prevLabel);
+  renderRollupTop('ru-top-ds-kp', 'Digital Sign', 'kp', 10, currRows, prevRows, currLabel, prevLabel);
+  renderRollupTop('ru-top-em-info', 'E-Meterai', 'info', 5, currRows, prevRows, currLabel, prevLabel);
+  renderRollupTop('ru-top-ds-info', 'Digital Sign', 'info', 5, currRows, prevRows, currLabel, prevLabel);
 
   const pem = computePemungutStats(currRows, currStats.catCounts['E-Meterai']);
   const pemBox = document.getElementById('ru-pemungut-container');

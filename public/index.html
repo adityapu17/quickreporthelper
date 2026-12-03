@@ -369,7 +369,7 @@
 
   <div id="extra-analysis" style="display:none;">
     <div class="card" style="max-width:820px;">
-      <h2>Filter &amp; Analisa Top Kategori</h2>
+      <h2>Filter &amp; Analisa Top Kategori <span id="filter-scope-label" style="font-weight:400; font-size:12.5px; color:var(--slate-soft); margin-left:8px;"></span></h2>
       <div style="padding:16px 20px 20px;">
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
           <select id="filter-type-select">
@@ -384,6 +384,7 @@
           <thead><tr><th>#</th><th>Kategori</th><th class="num">Jumlah</th></tr></thead>
           <tbody id="filter-result-body"></tbody>
         </table>
+        <div id="filter-result-note" style="margin-top:10px; font-size:12px; color:var(--slate-soft);"></div>
         </div>
     </div>
 
@@ -2236,24 +2237,45 @@ function formatDateKeyID(key){
   const bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
   return `${d} ${bulan[m-1]} ${y}`;
 }
+// Baris yang dianalisa: tampilan "Per Channel" -> hanya channel yang sedang aktif di dropdown channel;
+// tampilan "Ringkasan" -> semua channel (di sini filter by Channel tersedia).
+function filterScope(){
+  const view = document.getElementById('view-select').value;
+  const chan = document.getElementById('channel-select').value;
+  if (view !== 'rollup' && chan && curr.ticket && curr.ticket.byChannel[chan]){
+    return { chan, rows: curr.ticket.byChannel[chan], label: CHANNEL_LABEL[chan] || chan };
+  }
+  return { chan: null, rows: aggregateAllChannels(curr.ticket), label: 'Semua Channel' };
+}
 function refreshFilterValueOptions(){
-  const type = document.getElementById('filter-type-select').value;
+  const typeSel = document.getElementById('filter-type-select');
   const valSel = document.getElementById('filter-value-select');
   const dateSel = document.getElementById('filter-date-select');
   if (!curr.ticket){ valSel.innerHTML = '<option>-</option>'; return; }
-  const rows = aggregateAllChannels(curr.ticket);
+  const scope = filterScope();
+  document.getElementById('filter-scope-label').textContent = '- ' + scope.label;
+  // "Filter by Channel" hanya relevan kalau semua channel ditampilkan
+  const chOpt = [...typeSel.options].find(o => o.value === 'channel');
+  if (chOpt){ chOpt.hidden = !!scope.chan; chOpt.disabled = !!scope.chan; }
+  if (scope.chan && typeSel.value === 'channel') typeSel.value = 'produk';
+  const type = typeSel.value;
+  const prevVal = valSel.value, prevDate = dateSel.value;
+  const rows = scope.rows;
   let values = [];
   if (type === 'produk') values = ['E-Meterai', 'Digital Sign', 'Lain-lain'];
   else if (type === 'company') values = uniqueSorted(rows, 'company');
   else if (type === 'channel') values = [...allChannelsPresent()];
   const dateKeys = uniqueSortedDateKeys(rows);
   dateSel.innerHTML = '<option value="all">Semua Tanggal</option>' + dateKeys.map(k => `<option value="${k}">${formatDateKeyID(k)}</option>`).join('');
+  if (dateKeys.indexOf(prevDate) !== -1) dateSel.value = prevDate; // pertahankan pilihan tanggal kalau masih ada
   if (!values.length){
     valSel.innerHTML = '<option>Tidak ada data</option>';
     document.getElementById('filter-result-body').innerHTML = '';
+    document.getElementById('filter-result-note').textContent = '';
     return;
   }
   valSel.innerHTML = values.map(v => `<option value="${v}">${type === 'channel' ? (CHANNEL_LABEL[v]||v) : v}</option>`).join('');
+  if (values.indexOf(prevVal) !== -1) valSel.value = prevVal; // pertahankan produk/company yang dipilih kalau masih ada
   renderFilterResult();
 }
 function renderFilterResult(){
@@ -2261,8 +2283,10 @@ function renderFilterResult(){
   const val = document.getElementById('filter-value-select').value;
   const dateVal = document.getElementById('filter-date-select').value;
   const body = document.getElementById('filter-result-body');
-  if (!curr.ticket || !val){ body.innerHTML = ''; return; }
-  const rows = aggregateAllChannels(curr.ticket);
+  const note = document.getElementById('filter-result-note');
+  if (!curr.ticket || !val){ body.innerHTML = ''; note.textContent = ''; return; }
+  const scope = filterScope();
+  const rows = scope.rows;
   let field = type === 'produk' ? 'category' : (type === 'company' ? 'company' : 'channel');
   let scoped = rows.filter(r => (r[field] || '').toString() === val);
   if (dateVal && dateVal !== 'all'){
@@ -2270,6 +2294,7 @@ function renderFilterResult(){
       (r.date.getFullYear() + '-' + String(r.date.getMonth()+1).padStart(2,'0') + '-' + String(r.date.getDate()).padStart(2,'0')) === dateVal);
   }
   const top = topCategoriesFor(scoped, 10);
+  note.textContent = scope.label + ': ' + fmtInt(scoped.length) + ' interaksi sesuai filter' + (scope.chan ? ' (dari ' + fmtInt(rows.length) + ' interaksi channel ini).' : '.');
   if (!top.length){ body.innerHTML = '<tr><td colspan="3" class="label">Tidak ada data.</td></tr>'; return; }
   body.innerHTML = top.map((c,i) => `<tr><td class="label">${i+1}</td><td>${c.label}</td><td class="num">${fmtInt(c.count)}</td></tr>`).join('');
   fadeInEl(body);
@@ -2384,6 +2409,8 @@ function renderPopulationTimes(){
 }
 document.getElementById('channel-select').addEventListener('change', renderPopulationTimes);
 document.getElementById('view-select').addEventListener('change', renderPopulationTimes);
+document.getElementById('channel-select').addEventListener('change', () => { if (curr.ticket) refreshFilterValueOptions(); });
+document.getElementById('view-select').addEventListener('change', () => { if (curr.ticket) refreshFilterValueOptions(); });
 
 function refreshExtraAnalysis(){
   const panel = document.getElementById('extra-analysis');

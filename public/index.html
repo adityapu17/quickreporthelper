@@ -838,7 +838,7 @@ function computeDailyStackedEmDs(rows, year, month){
   const minDate = new Date(Math.min(...dateOnly));
   const maxDate = new Date(Math.max(...dateOnly));
   const days = [];
-  for (let d = new Date(minDate); d <= maxDate; d.setDate(d.getDate()+1)){
+  for (let d = new Date(minDate.getFullYear(), minDate.getMonth(), 1); d <= maxDate; d.setDate(d.getDate()+1)){
     const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
     const e = byDay[key];
     days.push({ date: new Date(d), em: e ? e.em : 0, ds: e ? e.ds : 0 });
@@ -1097,7 +1097,7 @@ function computeDailyAverageSeries(items, year, month){
   const minDate = new Date(Math.min(...dateOnly));
   const maxDate = new Date(Math.max(...dateOnly));
   const days = [];
-  for (let d = new Date(minDate); d <= maxDate; d.setDate(d.getDate()+1)){
+  for (let d = new Date(minDate.getFullYear(), minDate.getMonth(), 1); d <= maxDate; d.setDate(d.getDate()+1)){
     const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
     const entry = byDay[key];
     days.push({ date: new Date(d), avg: entry ? entry.sum/entry.n : 0 });
@@ -1182,7 +1182,7 @@ function computeDailyStats(rows){
   const minDate = new Date(Math.min(...dateOnly));
   const maxDate = new Date(Math.max(...dateOnly));
   const days = [];
-  for (let d = new Date(minDate); d <= maxDate; d.setDate(d.getDate()+1)){
+  for (let d = new Date(minDate.getFullYear(), minDate.getMonth(), 1); d <= maxDate; d.setDate(d.getDate()+1)){
     const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
     days.push({ date: new Date(d), count: byDay[key] || 0 });
   }

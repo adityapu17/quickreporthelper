@@ -170,6 +170,31 @@
     } else flash(btn, false);
   }
 
+  // ---------- copy tabel sebagai gambar ----------
+  function copyTableImage(table, btn, own) {
+    var html = styledTableHtml(table, own);
+    var box = document.createElement('div');
+    box.style.cssText = 'position:absolute;left:-99999px;top:0;background:#fff;padding:12px;display:inline-block;';
+    box.innerHTML = html;
+    document.body.appendChild(box);
+    flash(btn, true, 'Membuat gambar…');
+    loadHtml2canvas().then(function () {
+      return window.html2canvas(box, { backgroundColor: '#ffffff', scale: 2, useCORS: true });
+    }).then(function (cv) {
+      return new Promise(function (resolve) { cv.toBlob(resolve, 'image/png'); });
+    }).then(function (blob) {
+      document.body.removeChild(box);
+      if (!blob) { flash(btn, false); return; }
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+          .then(function () { flash(btn, true, 'Gambar tersalin ✓'); })
+          .catch(function () { download(blob, 'tabel.png'); flash(btn, true, 'Didownload ✓'); });
+      } else {
+        download(blob, 'tabel.png'); flash(btn, true, 'Didownload ✓');
+      }
+    }).catch(function () { if (box.parentNode) document.body.removeChild(box); flash(btn, false); });
+  }
+
   // ---------- scan & pasang tombol ----------
   var SKIP = '.sidebar,.user-menu,.bot-helper,button,.sb-link,[data-no-copy],.tooltip,.chart-tooltip,[role="tooltip"]';
 
@@ -219,6 +244,14 @@
     copyTable(treeToTable(d), btn, true);
   }
 
+  function copyTreeImage(id, which, btn) {
+    var reg = (window.QR_TREE_DATA || {})[id];
+    var src = reg && reg[which];
+    var d = typeof src === 'function' ? src() : src;
+    if (!d || !d.rows || !d.rows.length) { flash(btn, false, 'Tidak ada data'); return; }
+    copyTableImage(treeToTable(d), btn, true);
+  }
+
   function scan() {
     obs.disconnect();
     try {
@@ -255,7 +288,9 @@
         var id = el.getAttribute('data-qr-tree');
         addBar(el, [
           { label: 'Copy Summary', fn: function (btn) { copyTree(id, 'summary', btn); } },
-          { label: 'Copy Full Tree', fn: function (btn) { copyTree(id, 'full', btn); } }
+          { label: 'Copy Full Tree', fn: function (btn) { copyTree(id, 'full', btn); } },
+          { label: 'Summary (Gambar)', fn: function (btn) { copyTreeImage(id, 'summary', btn); } },
+          { label: 'Full Tree (Gambar)', fn: function (btn) { copyTreeImage(id, 'full', btn); } }
         ]);
       });
 
@@ -265,7 +300,10 @@
         if (!t.rows.length || !t.textContent.trim()) return;
         var target = t.closest('.tbl-wrap') || t;
         if (target.parentElement && target.parentElement.closest('table')) return;
-        addBar(target, [{ label: 'Copy Tabel', fn: function (btn) { copyTable(t, btn); } }]);
+        addBar(target, [
+          { label: 'Copy Tabel', fn: function (btn) { copyTable(t, btn); } },
+          { label: 'Copy Tabel (Gambar)', fn: function (btn) { copyTableImage(t, btn); } }
+        ]);
       });
     } finally {
       obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });

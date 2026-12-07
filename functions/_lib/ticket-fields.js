@@ -32,7 +32,6 @@ export const DETAIL_CANDIDATES = {
   ticket_created_by:     ['createdby', 'createby', 'openby', 'openedby', 'creator', 'reporter', 'dibuatoleh', 'pembuat', 'requester', 'createdname', 'createduser'],
   ticket_remarks:        ['remarks', 'remark', 'catatan', 'keterangan', 'notes', 'note', 'resolution', 'solusi'],
   ticket_feedback:       ['feedback', 'feedbackcustomer', 'customerfeedback', 'feedbackuser', 'feedbackpelanggan'],
-  ticket_response_time:  ['responsetime', 'responsetimemin', 'responsetimeminutes', 'responsetimeminute', 'responsetimemenit', 'firstresponsetime', 'firstresponse', 'durasirespon', 'durasiresponse'],
   ticket_date_open:      ['dateopen'],
   ticket_date_onprogress:['dateonprogress', 'onprogressdate', 'dateprogress', 'dateinprogress', 'tglonprogress'],
   ticket_date_pending:   ['datepending', 'pendingdate', 'datependingticket', 'tglpending'],

@@ -436,7 +436,7 @@ const sla = { channel: 'email', from: '', to: '', h1: 0, h2: 23, limit: 15, res:
 function slaCard(){
   const hours = (sel) => Array.from({ length: 24 }, (_, h) => '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + String(h).padStart(2, '0') + ':00</option>').join('');
   const min = data.start, max = data.end || data.start;
-  return '<div class="card" id="sla-card"><h2>SL (Service Level) Balasan <span class="h-sub">balasan (outbound) yang dibalas ≤ batas menit dibanding total balasan — perbandingan dua sumber data</span></h2><div class="card-body">' +
+  return '<div class="card" id="sla-card"><h2>SL (Service Level) Balasan <span class="h-sub">balasan (outbound) yang dibalas ≤ batas menit dibanding total balasan, dari Detail Interaction non-voice (semua interaksi, bukan hanya CASN)</span></h2><div class="card-body">' +
     '<div class="filters">' +
     '<label>Channel<select data-sla="channel"><option value="email"' + (sla.channel === 'email' ? ' selected' : '') + '>Email</option><option value="whatsapp"' + (sla.channel === 'whatsapp' ? ' selected' : '') + '>WhatsApp</option></select></label>' +
     '<label>Dari tanggal<input type="date" data-sla="from" min="' + min + '" max="' + max + '" value="' + sla.from + '"></label>' +
@@ -447,44 +447,25 @@ function slaCard(){
     '<button class="btn" data-sla-reset>Reset</button></div>' +
     '<div id="sla-res"></div></div></div>';
 }
-function slaBox(label, sub, x, accent){
-  if (!x || !x.n) return '<div class="mini"><div class="m-label">' + label + '</div><div class="m-val">—</div><div class="m-note">' + sub + ' · belum ada data</div></div>';
-  return '<div class="mini"><div class="m-label">' + label + '</div><div class="m-val" style="color:' + accent + '">' + dec(x.sla, 2) + '%</div>' +
-    '<div class="m-note">' + nf(x.ok) + ' dari ' + nf(x.n) + ' balasan ≤ ' + nf(sla.limit) + ' mnt · terlambat ' + nf(x.late) + '<br>rata-rata ' + dec(x.avgMin, 2) + ' menit · ' + sub + '</div></div>';
-}
 function slaRender(){
   const box = $('sla-res'); if (!box) return;
   if (sla.loading && !sla.res){ box.innerHTML = '<div class="empty">Menghitung…</div>'; return; }
   if (sla.err){ box.innerHTML = '<div class="warn">Gagal memuat SL: ' + esc(sla.err) + '</div>'; return; }
   const r = sla.res; if (!r) return;
-  const A = r.a, B = r.b, Ball = B && B.all, Bc = B && B.casn;
-  const chLabel = r.channel === 'email' ? 'email' : 'WhatsApp';
+  const T = r.total, chLabel = r.channel === 'email' ? 'email' : 'WhatsApp';
   let html = '<div class="note" style="margin:0 0 10px">Rentang: ' + esc(dmy(r.from)) + ' – ' + (r.to ? esc(dmy(r.to)) : 'terakhir') + ' · jam ' + String(r.h1).padStart(2, '0') + ':00–' + String(r.h2).padStart(2, '0') + ':59 WIB · ' + chLabel + '</div>';
+  if (!T || !T.n){
+    box.innerHTML = html + '<div class="empty">Tidak ada balasan ' + chLabel + ' pada rentang tanggal/jam ini.</div>'; return;
+  }
   html += '<div class="grid4">' +
-    slaBox('A · Detail Interaction non-voice', 'semua interaksi', A, '#3568c9') +
-    slaBox('B · Ticketing (kolom Response Time)', 'semua interaksi', Ball, '#0f7a6b') +
-    slaBox('B · Ticketing, khusus CASN', 'customer category CASN', Bc, '#b3432f') +
-    '<div class="mini"><div class="m-label">Selisih A vs B (semua)</div><div class="m-val">' + (A && A.n && Ball && Ball.n ? (A.sla - Ball.sla >= 0 ? '+' : '') + dec(A.sla - Ball.sla, 2) + ' poin' : '—') +
-    '</div><div class="m-note">' + (A && A.n && Ball && Ball.n ? 'jumlah baris A ' + nf(A.n) + ' vs B ' + nf(Ball.n) + ' (selisih ' + nf(Math.abs(A.n - Ball.n)) + ')' : 'butuh data kedua sumber') + '</div></div></div>';
-  if (B && !B.column){
-    html += '<div class="warn" style="margin-top:12px">Kolom Response Time tidak ditemukan di data ticket, jadi sumber B belum bisa dihitung. Isi nama kolomnya di Setting → Konfigurasi Kolom pada "ticket_response_time", lalu muat ulang.' +
-      (B.hints && B.hints.length ? '<br>Kolom yang mirip di data kamu: <b>' + B.hints.map(esc).join('</b>, <b>') + '</b>' : '') + '</div>';
-  } else if (B){
-    html += '<div class="note">Sumber B memakai kolom <b>' + esc(B.column) + '</b> (satuan: ' + esc(B.unit) + '). Contoh nilai: ' + (B.samples.length ? B.samples.map(esc).join(' · ') : '—') +
-      '. Baris tanpa nilai response time (tidak dihitung): ' + nf(Ball.noRt) + ' dari ' + nf(B.rows) + ' interaksi ' + chLabel + ' pada rentang ini. Kalau angkanya terlihat keliru (mis. satuannya detik), ubah "ticket_response_unit" di Setting.</div>';
-  }
-  html += '<div class="note"><b>Kenapa angkanya bisa beda:</b> A menghitung setiap pasangan pesan masuk → balasan dalam satu session (satu session bisa punya banyak balasan) berdasarkan jam balasan dikirim; B menghitung satu angka per interaksi/tiket berdasarkan jam interaksi dimulai, sesuai definisi kolom Response Time di sistem ticketing.</div>';
-  if (r.days && r.days.length){
-    html += '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tanggal</th><th class="num">A balasan</th><th class="num">A SL</th><th class="num">B interaksi</th><th class="num">B SL</th><th class="num">Selisih (poin)</th><th class="num">B CASN</th><th class="num">B CASN SL</th></tr></thead><tbody>' +
-      r.days.map(d => {
-        const diff = d.a.n && d.bAll.n ? d.a.sla - d.bAll.sla : null;
-        const f = (x) => x.n ? dec(x.sla, 1) + '%' : '—';
-        return '<tr><td>' + esc(dmy(d.d)) + '</td><td class="num">' + nf(d.a.n) + '</td><td class="num">' + f(d.a) + '</td><td class="num">' + nf(d.bAll.n) + '</td><td class="num">' + f(d.bAll) + '</td><td class="num">' +
-          (diff === null ? '—' : (diff >= 0 ? '+' : '') + dec(diff, 1)) + '</td><td class="num">' + nf(d.bCasn.n) + '</td><td class="num">' + f(d.bCasn) + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
-  } else {
-    html += '<div class="empty">Tidak ada data pada rentang tanggal/jam ini.</div>';
-  }
+    '<div class="mini"><div class="m-label">SL ≤ ' + nf(r.limit) + ' menit</div><div class="m-val" style="color:#3568c9">' + dec(T.sla, 2) + '%</div><div class="m-note">' + nf(T.ok) + ' dari ' + nf(T.n) + ' balasan</div></div>' +
+    '<div class="mini"><div class="m-label">Dibalas ≤ ' + nf(r.limit) + ' menit</div><div class="m-val">' + nf(T.ok) + '</div><div class="m-note">balasan tepat waktu</div></div>' +
+    '<div class="mini"><div class="m-label">Terlambat</div><div class="m-val" style="color:var(--amber)">' + nf(T.late) + '</div><div class="m-note">' + pct(T.late, T.n) + ' dari total balasan</div></div>' +
+    '<div class="mini"><div class="m-label">Rata-rata response time</div><div class="m-val">' + dec(T.avgMin, 2) + '</div><div class="m-note">menit per balasan</div></div></div>';
+  html += '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tanggal</th><th class="num">Total balasan</th><th class="num">≤ ' + nf(r.limit) + ' menit</th><th class="num">Terlambat</th><th class="num">SL</th><th class="num">Rata-rata (menit)</th></tr></thead><tbody>' +
+    r.days.map(d => '<tr><td>' + esc(dmy(d.d)) + '</td><td class="num">' + nf(d.n) + '</td><td class="num">' + nf(d.ok) + '</td><td class="num">' + nf(d.late) + '</td><td class="num">' + dec(d.sla, 1) + '%</td><td class="num">' + dec(d.avgMin, 2) + '</td></tr>').join('') +
+    '<tr style="font-weight:700"><td>Total</td><td class="num">' + nf(T.n) + '</td><td class="num">' + nf(T.ok) + '</td><td class="num">' + nf(T.late) + '</td><td class="num">' + dec(T.sla, 1) + '%</td><td class="num">' + dec(T.avgMin, 2) + '</td></tr></tbody></table></div>' +
+    '<div class="note">Satu baris = satu balasan agent terhadap pesan customer (pasangan pesan masuk → balasan dalam satu session). Tanggal dan jam mengikuti waktu balasan dikirim (WIB).</div>';
   box.innerHTML = html;
 }
 let slaTimer = null;

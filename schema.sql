@@ -142,3 +142,18 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   failed_count INTEGER DEFAULT 0,
   locked_until TEXT
 );
+
+-- Master data karyawan rostering (juga dibuat otomatis oleh API saat pertama dipakai)
+CREATE TABLE IF NOT EXISTS roster_teams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  color TEXT,
+  sort_order INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS roster_employees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  team TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);

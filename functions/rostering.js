@@ -105,6 +105,25 @@ const ROSTERING_HTML = `<!DOCTYPE html>
   .stats-table td{text-align:right; padding:7px 12px; border-bottom:1px solid #f0f3f6; font-variant-numeric:tabular-nums;}
   .stats-table tr.team td{font-weight:700; background:var(--teal-soft); border-bottom:none;}
 
+
+  /* Data Karyawan */
+  .emp-block{padding:14px 16px 4px;}
+  .emp-label{font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-soft); margin-bottom:8px;}
+  .emp-teams{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;}
+  .emp-chip{display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:999px; border:1px solid var(--line); font-size:12px; font-weight:600; color:var(--ink);}
+  .emp-chip b{font-weight:700; color:var(--slate-soft);}
+  .emp-chip button{background:none; border:none; cursor:pointer; color:var(--red); font-size:11px; padding:0 0 0 2px;}
+  .emp-form{display:flex; flex-wrap:wrap; gap:8px; align-items:center;}
+  .emp-form input[type=text], .emp-form select, .emp-table select{font-family:var(--sans); font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink);}
+  .emp-form input:focus, .emp-form select:focus, .emp-table select:focus{outline:none; border-color:var(--teal); box-shadow:0 0 0 3px rgba(15,122,107,.12);}
+  .emp-table-wrap{padding:6px 16px 8px; max-height:560px; overflow:auto;}
+  .emp-table{width:100%; border-collapse:collapse; font-size:13px;}
+  .emp-table th{text-align:left; padding:8px 10px; font-size:10.5px; letter-spacing:.05em; text-transform:uppercase; color:var(--slate-soft); border-bottom:1px solid var(--line); position:sticky; top:0; background:#fff;}
+  .emp-table td{padding:7px 10px; border-bottom:1px solid #f0f3f6;}
+  .emp-table td .emp-act{display:flex; gap:6px; justify-content:flex-end;}
+  .emp-note{padding:6px 16px 16px; font-size:12px; color:var(--slate-soft);}
+  .emp-msg{padding:0 16px; font-size:12.5px; color:var(--red); min-height:0;}
+
   /* Created Roster */
   .saved-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:12px; padding:16px;}
   .saved-roster{border:1px solid var(--line); border-radius:12px; padding:14px 16px; background:#fff; display:flex; flex-direction:column; gap:14px;}
@@ -192,6 +211,44 @@ const ROSTERING_HTML = `<!DOCTYPE html>
   <div class="roster-tabs" id="rosterTabs">
     <button class="roster-tab active" id="tabBuat" type="button">Buat / Buka Roster</button>
     <button class="roster-tab" id="tabCreated" type="button">Created Roster</button>
+    <button class="roster-tab" id="tabEmployees" type="button">Data Karyawan</button>
+  </div>
+
+  <!-- DATA KARYAWAN -->
+  <div class="card" id="employeeCard" style="display:none;">
+    <h2>
+      <span>Data Karyawan</span>
+      <span class="roster-info" id="empCount"></span>
+    </h2>
+    <div class="emp-block">
+      <div class="emp-label">Tim</div>
+      <div class="emp-teams" id="empTeams"></div>
+      <div class="emp-form">
+        <input type="text" id="empNewTeam" placeholder="Nama tim baru, mis. QA" maxlength="50">
+        <button class="btn-ghost btn-sm" id="empAddTeamBtn" type="button">+ Tambah Tim</button>
+      </div>
+    </div>
+    <div class="emp-block">
+      <div class="emp-label">Tambah Karyawan</div>
+      <div class="emp-form">
+        <input type="text" id="empNewName" placeholder="Nama karyawan" maxlength="80" style="min-width:240px;">
+        <select id="empNewTeamSel"></select>
+        <button class="btn-primary" id="empAddBtn" type="button">Tambah Karyawan</button>
+      </div>
+    </div>
+    <div class="emp-block" style="padding-bottom:6px;">
+      <div class="emp-form">
+        <input type="text" id="empSearch" placeholder="Cari nama..." style="min-width:200px;">
+        <select id="empFilterTeam"></select>
+      </div>
+    </div>
+    <div class="emp-table-wrap">
+      <table class="emp-table">
+        <thead><tr><th style="width:44px;">#</th><th>Nama</th><th style="width:240px;">Tim</th><th style="width:150px;"></th></tr></thead>
+        <tbody id="empBody"></tbody>
+      </table>
+    </div>
+    <div class="emp-note">Nama dan tim di sini otomatis jadi pilihan di kolom Agent pada kalender roster. Memilih nama di roster akan menempatkan agent ke tim karyawan itu.</div>
   </div>
 
   <!-- PICKER SECTION -->
@@ -361,6 +418,28 @@ const PRESET_AGENT_NAMES = [
   'Muhammad Panji Dwi Nugroho'
 ];
 
+
+// ============ DATA KARYAWAN (master nama + tim) ============
+let employees = [];
+let teamList = [];
+function employeeTeam(name) {
+  const k = String(name || '').trim().toLowerCase();
+  if (!k) return null;
+  const e = employees.find(x => x.name.toLowerCase() === k);
+  return e ? e.team : null;
+}
+function defaultSection(i, name) {
+  return employeeTeam(name) || (i <= 3 ? 'Supervisor' : (i <= 8 ? 'Engineer on Site (EOS)' : 'Helpdesk'));
+}
+function presetNames() {
+  return employees.length ? employees.map(e => e.name) : PRESET_AGENT_NAMES;
+}
+function syncSectionDefs() {
+  if (!teamList.length) return;
+  SECTION_DEFS.length = 0;
+  teamList.forEach(t => SECTION_DEFS.push({ name: t.name, count: 0, color: t.color || '#f0f4f8' }));
+}
+
 // NS = count of codes E2, F1, H1, I2, J1, K1, L, M (per JIDWIL 2026)
 function isNSCode(code) {
   return code === 'E2' || code === 'F1' || code === 'H1' || code === 'I2' || code === 'J1' || code === 'K1' || code === 'L' || code === 'M';
@@ -490,10 +569,8 @@ async function openCalendar(bulan, tahun) {
   agentSections = {};
   // Assign default sections (3 Supervisor, 5 EOS, 6 Helpdesk)
   for (let i = 1; i <= jumlahDefault; i++) {
-    if (i <= 3) agentSections[i] = 'Supervisor';
-    else if (i <= 8) agentSections[i] = 'Engineer on Site (EOS)';
-    else agentSections[i] = 'Helpdesk';
     currentCalendarAgents[i] = DEFAULT_AGENT_NAMES[i - 1] || ('Agent ' + i);
+    agentSections[i] = defaultSection(i, currentCalendarAgents[i]);
   }
   // Persist new roster to DB so it gets an ID
   try {
@@ -526,16 +603,8 @@ async function openCalendarFromRoster(roster) {
     });
     // 3 Supervisor (idx 1-3), 5 EOS (idx 4-8), 6 Helpdesk (idx 9-14)
     for (let i = 1; i <= roster.jumlah_karyawan; i++) {
-      if (!agentSections[i]) {
-        if (i <= 3) {
-          agentSections[i] = 'Supervisor';
-        } else if (i <= 8) {
-          agentSections[i] = 'Engineer on Site (EOS)';
-        } else {
-          agentSections[i] = 'Helpdesk';
-        }
-      }
       if (!currentCalendarAgents[i]) currentCalendarAgents[i] = DEFAULT_AGENT_NAMES[i - 1] || ('Agent ' + i);
+      if (!agentSections[i]) agentSections[i] = defaultSection(i, currentCalendarAgents[i]);
     }
     renderCalendar();
   } catch (err) {
@@ -547,6 +616,8 @@ async function openCalendarFromRoster(roster) {
 function setRosterTab(name) {
   document.getElementById('tabBuat').classList.toggle('active', name === 'buat');
   document.getElementById('tabCreated').classList.toggle('active', name === 'created');
+  document.getElementById('tabEmployees').classList.toggle('active', name === 'employees');
+  if (name !== 'employees') document.getElementById('employeeCard').style.display = 'none';
 }
 
 function showCalendarView() {
@@ -755,15 +826,34 @@ function renderCalendar() {
       placeholder.value = '';
       placeholder.textContent = ' — Pilih nama — ';
       agentNameSelect.appendChild(placeholder);
-      PRESET_AGENT_NAMES.forEach(name => {
-        const opt = document.createElement('option');
-        opt.value = name;
-        opt.textContent = name;
-        agentNameSelect.appendChild(opt);
-      });
+      if (employees.length) {
+        // dikelompokkan per tim; tim agent ini ditaruh paling atas
+        const mySec = agentSections[agentIndex];
+        const order = SECTION_DEFS.map(x => x.name).sort((x, y) => (x === mySec ? -1 : 0) - (y === mySec ? -1 : 0));
+        order.forEach(team => {
+          const list = employees.filter(e => e.team === team);
+          if (!list.length) return;
+          const og = document.createElement('optgroup');
+          og.label = team;
+          list.forEach(e => {
+            const opt = document.createElement('option');
+            opt.value = e.name;
+            opt.textContent = e.name;
+            og.appendChild(opt);
+          });
+          agentNameSelect.appendChild(og);
+        });
+      } else {
+        PRESET_AGENT_NAMES.forEach(name => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          agentNameSelect.appendChild(opt);
+        });
+      }
       // Set current value if it matches a preset; otherwise show placeholder but allow edit via "other"
       const currentName = currentCalendarAgents[agentIndex] || '';
-      if (PRESET_AGENT_NAMES.includes(currentName)) {
+      if (presetNames().includes(currentName)) {
         agentNameSelect.value = currentName;
       } else if (currentName) {
         // Non-preset name: add as a temporary option so it shows
@@ -777,6 +867,12 @@ function renderCalendar() {
         const val = e.target.value;
         if (val) {
           currentCalendarAgents[e.target.dataset.agent] = val;
+          // pindah ke tim karyawan tsb kalau beda
+          const team = employeeTeam(val);
+          if (team && agentSections[e.target.dataset.agent] !== team) {
+            agentSections[e.target.dataset.agent] = team;
+            renderCalendar();
+          }
         }
       });
       // Allow manual typing fallback — if user wants a custom name not in list,
@@ -1233,9 +1329,6 @@ async function editManageRoster(id) {
   manageMode = false;
   // Assign sections + load shifts
   for (let i = 1; i <= roster.jumlah_karyawan; i++) {
-    if (i <= 3) agentSections[i] = 'Supervisor';
-    else if (i <= 8) agentSections[i] = 'Engineer on Site (EOS)';
-    else agentSections[i] = 'Helpdesk';
     currentCalendarAgents[i] = DEFAULT_AGENT_NAMES[i - 1] || ('Agent ' + i);
   }
   try {
@@ -1251,8 +1344,10 @@ async function editManageRoster(id) {
     shifts.forEach(s => {
       if (!currentCalendarAgents[s.agent_index]) currentCalendarAgents[s.agent_index] = 'Agent ' + s.agent_index;
     });
+    for (let i = 1; i <= roster.jumlah_karyawan; i++) agentSections[i] = defaultSection(i, currentCalendarAgents[i]);
     renderCalendar();
   } catch (err) {
+    for (let i = 1; i <= roster.jumlah_karyawan; i++) agentSections[i] = defaultSection(i, currentCalendarAgents[i]);
     renderCalendar();
   }
 }
@@ -1307,13 +1402,157 @@ async function deleteManageRoster(id) {
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#addAgentDropdownContainer')) addAgentOptions.style.display = 'none';
   });
-  addAgentOptions.querySelectorAll('button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const section = btn.getAttribute('data-group');
-      addAgentToSection(section);
-      addAgentOptions.style.display = 'none';
+  function buildAddAgentOptions() {
+    addAgentOptions.innerHTML = '';
+    SECTION_DEFS.forEach(sec => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('data-group', sec.name);
+      b.textContent = sec.name;
+      addAgentOptions.appendChild(b);
     });
+  }
+  addAgentOptions.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    addAgentToSection(btn.getAttribute('data-group'));
+    addAgentOptions.style.display = 'none';
   });
+  buildAddAgentOptions();
+
+  // ============ DATA KARYAWAN: muat + CRUD ============
+  async function empApi(path, method, body) {
+    const res = await fetch(path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) throw new Error(data.error || ('Status ' + res.status));
+    return data;
+  }
+  async function loadEmployees() {
+    try {
+      const d = await empApi('/api/roster-employees', 'GET');
+      employees = d.employees || [];
+      teamList = d.teams || [];
+      syncSectionDefs();
+    } catch (err) {
+      console.error('Gagal memuat data karyawan, pakai daftar bawaan:', err);
+    }
+    buildAddAgentOptions();
+    renderEmployeePanel();
+    if (currentRoster && document.getElementById('calendarCard').style.display !== 'none') renderCalendar();
+  }
+  function fillTeamSelect(sel, withAll, keep) {
+    const prev = keep !== undefined ? keep : sel.value;
+    sel.innerHTML = '';
+    if (withAll) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Semua tim'; sel.appendChild(o); }
+    SECTION_DEFS.forEach(t => { const o = document.createElement('option'); o.value = t.name; o.textContent = t.name; sel.appendChild(o); });
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  }
+  function renderEmployeePanel() {
+    const teamsEl = document.getElementById('empTeams');
+    teamsEl.innerHTML = '';
+    const defaults = ['Supervisor', 'Engineer on Site (EOS)', 'Helpdesk'];
+    SECTION_DEFS.forEach(t => {
+      const n = employees.filter(e => e.team === t.name).length;
+      const chip = document.createElement('span');
+      chip.className = 'emp-chip';
+      chip.style.background = t.color;
+      chip.appendChild(document.createTextNode(t.name + ' '));
+      const b = document.createElement('b');
+      b.textContent = n;
+      chip.appendChild(b);
+      if (!defaults.includes(t.name) && n === 0) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.title = 'Hapus tim kosong ini';
+        x.textContent = '✕';
+        x.addEventListener('click', async () => {
+          if (!confirm('Hapus tim ' + t.name + '?')) return;
+          try { await empApi('/api/roster-teams?name=' + encodeURIComponent(t.name), 'DELETE'); await loadEmployees(); } catch (err) { alert(err.message); }
+        });
+        chip.appendChild(x);
+      }
+      teamsEl.appendChild(chip);
+    });
+    fillTeamSelect(document.getElementById('empNewTeamSel'), false);
+    fillTeamSelect(document.getElementById('empFilterTeam'), true);
+    document.getElementById('empCount').textContent = employees.length + ' karyawan • ' + SECTION_DEFS.length + ' tim';
+
+    const q = document.getElementById('empSearch').value.trim().toLowerCase();
+    const ft = document.getElementById('empFilterTeam').value;
+    const order = {};
+    SECTION_DEFS.forEach((t, i) => { order[t.name] = i; });
+    const list = employees.filter(e => (!ft || e.team === ft) && (!q || e.name.toLowerCase().includes(q)))
+      .sort((a, b) => (order[a.team] - order[b.team]) || a.name.localeCompare(b.name));
+    const body = document.getElementById('empBody');
+    body.innerHTML = '';
+    if (!list.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 4;
+      td.style.color = 'var(--slate-soft)';
+      td.textContent = 'Belum ada karyawan.';
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    list.forEach((e, i) => {
+      const tr = document.createElement('tr');
+      const tdNo = document.createElement('td'); tdNo.textContent = i + 1; tdNo.style.color = 'var(--slate-soft)';
+      const tdName = document.createElement('td'); tdName.textContent = e.name; tdName.style.fontWeight = '600';
+      const tdTeam = document.createElement('td');
+      const sel = document.createElement('select');
+      fillTeamSelect(sel, false, e.team);
+      sel.addEventListener('change', async () => {
+        try { await empApi('/api/roster-employees/' + e.id, 'PUT', { team: sel.value }); await loadEmployees(); }
+        catch (err) { alert(err.message); sel.value = e.team; }
+      });
+      tdTeam.appendChild(sel);
+      const tdAct = document.createElement('td');
+      const act = document.createElement('div');
+      act.className = 'emp-act';
+      const edit = document.createElement('button');
+      edit.type = 'button'; edit.className = 'btn-ghost btn-sm'; edit.textContent = 'Ubah nama';
+      edit.addEventListener('click', async () => {
+        const nn = prompt('Nama baru:', e.name);
+        if (nn === null || !nn.trim() || nn.trim() === e.name) return;
+        try { await empApi('/api/roster-employees/' + e.id, 'PUT', { name: nn }); await loadEmployees(); } catch (err) { alert(err.message); }
+      });
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'btn-ghost btn-sm'; del.style.color = 'var(--red)'; del.textContent = 'Hapus';
+      del.addEventListener('click', async () => {
+        if (!confirm('Hapus ' + e.name + ' dari data karyawan? Roster yang sudah tersimpan tidak berubah.')) return;
+        try { await empApi('/api/roster-employees/' + e.id, 'DELETE'); await loadEmployees(); } catch (err) { alert(err.message); }
+      });
+      act.appendChild(edit); act.appendChild(del);
+      tdAct.appendChild(act);
+      tr.appendChild(tdNo); tr.appendChild(tdName); tr.appendChild(tdTeam); tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+  }
+  document.getElementById('empSearch').addEventListener('input', renderEmployeePanel);
+  document.getElementById('empFilterTeam').addEventListener('change', renderEmployeePanel);
+  document.getElementById('empAddTeamBtn').addEventListener('click', async () => {
+    const inp = document.getElementById('empNewTeam');
+    const name = inp.value.trim();
+    if (!name) { inp.focus(); return; }
+    try { await empApi('/api/roster-teams', 'POST', { name: name }); inp.value = ''; await loadEmployees(); } catch (err) { alert(err.message); }
+  });
+  document.getElementById('empNewTeam').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('empAddTeamBtn').click(); });
+  document.getElementById('empAddBtn').addEventListener('click', async () => {
+    const inp = document.getElementById('empNewName');
+    const name = inp.value.trim();
+    if (!name) { inp.focus(); return; }
+    try {
+      await empApi('/api/roster-employees', 'POST', { name: name, team: document.getElementById('empNewTeamSel').value });
+      inp.value = '';
+      await loadEmployees();
+      inp.focus();
+    } catch (err) { alert(err.message); }
+  });
+  document.getElementById('empNewName').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('empAddBtn').click(); });
+  loadEmployees();
+
 
   // Toolbar buttons
   document.getElementById('autoFillWeekendsBtn').addEventListener('click', () => {
@@ -1369,13 +1608,22 @@ async function deleteManageRoster(id) {
     }
     document.getElementById('calendarCard').style.display = 'none';
     document.getElementById('pickerCard').style.display = 'none';
-    document.getElementById('manageCard').style.display = 'block';
     setRosterTab('created');
+    document.getElementById('manageCard').style.display = 'block';
     manageMode = true;
     await loadManageList();
   }
   document.getElementById('manageRostersBtn').addEventListener('click', openCreatedList);
   document.getElementById('tabCreated').addEventListener('click', openCreatedList);
+  document.getElementById('tabEmployees').addEventListener('click', async () => {
+    document.getElementById('manageCard').style.display = 'none';
+    document.getElementById('calendarCard').style.display = 'none';
+    document.getElementById('pickerCard').style.display = 'none';
+    setRosterTab('employees');
+    document.getElementById('employeeCard').style.display = 'block';
+    manageMode = false;
+    await loadEmployees();
+  });
   document.getElementById('tabBuat').addEventListener('click', () => {
     document.getElementById('manageCard').style.display = 'none';
     if (currentRoster) document.getElementById('calendarCard').style.display = 'block';

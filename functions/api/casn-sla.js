@@ -1,6 +1,6 @@
 // GET /api/casn-sla?channel=email&from=YYYY-MM-DD&to=YYYY-MM-DD&h1=0&h2=23&limit=15
 //
-// SLA = persen balasan (outbound) yang dibalas dalam <= `limit` menit (default 15) dari total balasan,
+// SL (Service Level) interaksi = persen balasan (outbound) yang dibalas dalam <= `limit` menit (default 15) dari total balasan,
 // pada rentang tanggal (WIB) dan rentang jam (WIB, inklusif) tertentu. Dihitung dari DUA sumber supaya bisa dibandingkan:
 //
 //  A. Detail Interaction non-voice  -> tabel response_gaps: satu baris per pasangan IN -> OUT dalam satu session.

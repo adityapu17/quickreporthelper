@@ -431,12 +431,12 @@ function catTrendChart(){
 }
 
 
-// ---------------------------------------------------------------- SLA balasan (outbound dibalas <= N menit): Detail Interaction vs Ticketing
+// ---------------------------------------------------------------- SL (service level) balasan (outbound dibalas <= N menit): Detail Interaction vs Ticketing
 const sla = { channel: 'email', from: '', to: '', h1: 0, h2: 23, limit: 15, res: null, loading: false, err: null, seq: 0 };
 function slaCard(){
   const hours = (sel) => Array.from({ length: 24 }, (_, h) => '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + String(h).padStart(2, '0') + ':00</option>').join('');
   const min = data.start, max = data.end || data.start;
-  return '<div class="card" id="sla-card"><h2>SLA Balasan <span class="h-sub">balasan (outbound) yang dibalas ≤ batas menit dibanding total balasan — perbandingan dua sumber data</span></h2><div class="card-body">' +
+  return '<div class="card" id="sla-card"><h2>SL (Service Level) Balasan <span class="h-sub">balasan (outbound) yang dibalas ≤ batas menit dibanding total balasan — perbandingan dua sumber data</span></h2><div class="card-body">' +
     '<div class="filters">' +
     '<label>Channel<select data-sla="channel"><option value="email"' + (sla.channel === 'email' ? ' selected' : '') + '>Email</option><option value="whatsapp"' + (sla.channel === 'whatsapp' ? ' selected' : '') + '>WhatsApp</option></select></label>' +
     '<label>Dari tanggal<input type="date" data-sla="from" min="' + min + '" max="' + max + '" value="' + sla.from + '"></label>' +
@@ -455,7 +455,7 @@ function slaBox(label, sub, x, accent){
 function slaRender(){
   const box = $('sla-res'); if (!box) return;
   if (sla.loading && !sla.res){ box.innerHTML = '<div class="empty">Menghitung…</div>'; return; }
-  if (sla.err){ box.innerHTML = '<div class="warn">Gagal memuat SLA: ' + esc(sla.err) + '</div>'; return; }
+  if (sla.err){ box.innerHTML = '<div class="warn">Gagal memuat SL: ' + esc(sla.err) + '</div>'; return; }
   const r = sla.res; if (!r) return;
   const A = r.a, B = r.b, Ball = B && B.all, Bc = B && B.casn;
   const chLabel = r.channel === 'email' ? 'email' : 'WhatsApp';
@@ -475,7 +475,7 @@ function slaRender(){
   }
   html += '<div class="note"><b>Kenapa angkanya bisa beda:</b> A menghitung setiap pasangan pesan masuk → balasan dalam satu session (satu session bisa punya banyak balasan) berdasarkan jam balasan dikirim; B menghitung satu angka per interaksi/tiket berdasarkan jam interaksi dimulai, sesuai definisi kolom Response Time di sistem ticketing.</div>';
   if (r.days && r.days.length){
-    html += '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tanggal</th><th class="num">A balasan</th><th class="num">A SLA</th><th class="num">B interaksi</th><th class="num">B SLA</th><th class="num">Selisih (poin)</th><th class="num">B CASN</th><th class="num">B CASN SLA</th></tr></thead><tbody>' +
+    html += '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tanggal</th><th class="num">A balasan</th><th class="num">A SL</th><th class="num">B interaksi</th><th class="num">B SL</th><th class="num">Selisih (poin)</th><th class="num">B CASN</th><th class="num">B CASN SL</th></tr></thead><tbody>' +
       r.days.map(d => {
         const diff = d.a.n && d.bAll.n ? d.a.sla - d.bAll.sla : null;
         const f = (x) => x.n ? dec(x.sla, 1) + '%' : '—';

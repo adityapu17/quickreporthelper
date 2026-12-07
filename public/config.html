@@ -118,6 +118,8 @@ const FIELD_DEFAULTS = {
   ticketing_escalated: 'is_escalated',
   ticket_unit: '',
   ticket_created_by: '',
+  ticket_response_time: '',
+  ticket_response_unit: 'menit',
   ticket_remarks: '',
   ticket_feedback: '',
   ticket_date_onprogress: '',
@@ -172,6 +174,8 @@ const FIELD_LABELS = {
   voice_talktime: 'Talk Time (durasi panggilan) — dasar AHT',
   voice_datetime: 'Tanggal/Waktu Panggilan',
   ticket_created_by: 'Dibuat / Dibuka oleh (tab Search) — kosongkan = auto-detect',
+  ticket_response_time: 'Kolom Response Time di file ticket (dasar SLA di menu CASN) — kosongkan = auto-detect',
+  ticket_response_unit: 'Satuan angka Response Time: menit / detik / jam (format jam:menit:detik dibaca otomatis)',
   ticket_remarks: 'Remarks (tab Search) — kosongkan = auto-detect',
   ticket_feedback: 'Feedback (tab Search) — kosongkan = auto-detect',
   ticket_date_onprogress: 'Date On Progress (tab Search) — kosongkan = auto-detect',
@@ -205,7 +209,7 @@ const FIELD_LABELS = {
   daily_detail_channel: 'Channel (Email/Whatsapp)'
 };
 const GROUPS = [
-  { title: 'Ticketing (halaman Ticketing — tiket escalated)', keys: ['ticketing_escalated','ticket_unit','ticketing_exclude_unit','ticket_created_by','ticket_remarks','ticket_feedback','ticket_date_onprogress','ticket_date_reopen','ticket_severity','ticket_status','ticket_date_pending','ticket_date_resolved','ticket_date_closed','ticket_date_lastupdate','ticket_subject','ticket_detail_subcategory'] },
+  { title: 'Ticketing (halaman Ticketing — tiket escalated)', keys: ['ticketing_escalated','ticket_unit','ticketing_exclude_unit','ticket_created_by','ticket_response_time','ticket_response_unit','ticket_remarks','ticket_feedback','ticket_date_onprogress','ticket_date_reopen','ticket_severity','ticket_status','ticket_date_pending','ticket_date_resolved','ticket_date_closed','ticket_date_lastupdate','ticket_subject','ticket_detail_subcategory'] },
   { title: 'File Ticket', keys: ['ticket_id','ticket_channel_name','ticket_subCategory','ticket_mainCategory','ticket_is_escalated','ticket_source_name','ticket_date_start','ticket_date_open','ticket_date_end','ticket_detailSubCategory','ticket_customer_hp','ticket_customer_email','ticket_customer_category','ticket_company'] },
   { title: 'File Detail Interaction (non-voice)', keys: ['detail_id_interaction','detail_session_id','detail_channel_name','detail_action_type','detail_date_received'] },
   { title: 'File Detail Interaction Voice', keys: ['voice_event','voice_talktime','voice_datetime'] },

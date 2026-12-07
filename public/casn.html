@@ -86,7 +86,7 @@
   .hbar > span{ display:block; height:100%; background:var(--teal); border-radius:4px; }
   tr.other td{ color:var(--slate-soft); font-style:italic; }
 
-  select, input[type=date], input[type=text]{ font-family:inherit; font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  select, input[type=date], input[type=text], input[type=number]{ font-family:inherit; font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
   select:focus, input:focus{ outline:none; border-color:var(--teal); box-shadow:0 0 0 3px rgba(15,122,107,.12); }
   .filters{ display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; margin:0 0 14px; }
   .filters label{ display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-soft); }
@@ -190,6 +190,7 @@ function render(){
   $('tab-tix').innerHTML = renderTiket();
   renderTops();
   catTrendChart();
+  if (sla.res) slaRender(); else slaLoad();
 }
 
 // ---------------------------------------------------------------- Top Kategori (filter tanggal)
@@ -429,6 +430,97 @@ function catTrendChart(){
     '<div class="note">Angka biru di atas batang = persentase kategori terhadap total interaksi CASN pada hari itu, angka di bawahnya = jumlah interaksi. Tanggal dibaca dalam WIB, dihitung dari ' + esc(dmy(data.start)) + '. Label tanggal merah = Sabtu/Minggu.</div>';
 }
 
+
+// ---------------------------------------------------------------- SLA balasan (outbound dibalas <= N menit): Detail Interaction vs Ticketing
+const sla = { channel: 'email', from: '', to: '', h1: 0, h2: 23, limit: 15, res: null, loading: false, err: null, seq: 0 };
+function slaCard(){
+  const hours = (sel) => Array.from({ length: 24 }, (_, h) => '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + String(h).padStart(2, '0') + ':00</option>').join('');
+  const min = data.start, max = data.end || data.start;
+  return '<div class="card" id="sla-card"><h2>SLA Balasan <span class="h-sub">balasan (outbound) yang dibalas ≤ batas menit dibanding total balasan — perbandingan dua sumber data</span></h2><div class="card-body">' +
+    '<div class="filters">' +
+    '<label>Channel<select data-sla="channel"><option value="email"' + (sla.channel === 'email' ? ' selected' : '') + '>Email</option><option value="whatsapp"' + (sla.channel === 'whatsapp' ? ' selected' : '') + '>WhatsApp</option></select></label>' +
+    '<label>Dari tanggal<input type="date" data-sla="from" min="' + min + '" max="' + max + '" value="' + sla.from + '"></label>' +
+    '<label>Sampai tanggal<input type="date" data-sla="to" min="' + min + '" max="' + max + '" value="' + sla.to + '"></label>' +
+    '<label>Jam mulai (WIB)<select data-sla="h1">' + hours(sla.h1) + '</select></label>' +
+    '<label>Sampai jam (WIB, inklusif)<select data-sla="h2">' + hours(sla.h2).replace(/:00</g, ':59<') + '</select></label>' +
+    '<label>Batas (menit)<input type="number" min="1" max="1440" step="1" data-sla="limit" value="' + sla.limit + '" style="width:90px"></label>' +
+    '<button class="btn" data-sla-reset>Reset</button></div>' +
+    '<div id="sla-res"></div></div></div>';
+}
+function slaBox(label, sub, x, accent){
+  if (!x || !x.n) return '<div class="mini"><div class="m-label">' + label + '</div><div class="m-val">—</div><div class="m-note">' + sub + ' · belum ada data</div></div>';
+  return '<div class="mini"><div class="m-label">' + label + '</div><div class="m-val" style="color:' + accent + '">' + dec(x.sla, 2) + '%</div>' +
+    '<div class="m-note">' + nf(x.ok) + ' dari ' + nf(x.n) + ' balasan ≤ ' + nf(sla.limit) + ' mnt · terlambat ' + nf(x.late) + '<br>rata-rata ' + dec(x.avgMin, 2) + ' menit · ' + sub + '</div></div>';
+}
+function slaRender(){
+  const box = $('sla-res'); if (!box) return;
+  if (sla.loading && !sla.res){ box.innerHTML = '<div class="empty">Menghitung…</div>'; return; }
+  if (sla.err){ box.innerHTML = '<div class="warn">Gagal memuat SLA: ' + esc(sla.err) + '</div>'; return; }
+  const r = sla.res; if (!r) return;
+  const A = r.a, B = r.b, Ball = B && B.all, Bc = B && B.casn;
+  const chLabel = r.channel === 'email' ? 'email' : 'WhatsApp';
+  let html = '<div class="note" style="margin:0 0 10px">Rentang: ' + esc(dmy(r.from)) + ' – ' + (r.to ? esc(dmy(r.to)) : 'terakhir') + ' · jam ' + String(r.h1).padStart(2, '0') + ':00–' + String(r.h2).padStart(2, '0') + ':59 WIB · ' + chLabel + '</div>';
+  html += '<div class="grid4">' +
+    slaBox('A · Detail Interaction non-voice', 'semua interaksi', A, '#3568c9') +
+    slaBox('B · Ticketing (kolom Response Time)', 'semua interaksi', Ball, '#0f7a6b') +
+    slaBox('B · Ticketing, khusus CASN', 'customer category CASN', Bc, '#b3432f') +
+    '<div class="mini"><div class="m-label">Selisih A vs B (semua)</div><div class="m-val">' + (A && A.n && Ball && Ball.n ? (A.sla - Ball.sla >= 0 ? '+' : '') + dec(A.sla - Ball.sla, 2) + ' poin' : '—') +
+    '</div><div class="m-note">' + (A && A.n && Ball && Ball.n ? 'jumlah baris A ' + nf(A.n) + ' vs B ' + nf(Ball.n) + ' (selisih ' + nf(Math.abs(A.n - Ball.n)) + ')' : 'butuh data kedua sumber') + '</div></div></div>';
+  if (B && !B.column){
+    html += '<div class="warn" style="margin-top:12px">Kolom Response Time tidak ditemukan di data ticket, jadi sumber B belum bisa dihitung. Isi nama kolomnya di Setting → Konfigurasi Kolom pada "ticket_response_time", lalu muat ulang.' +
+      (B.hints && B.hints.length ? '<br>Kolom yang mirip di data kamu: <b>' + B.hints.map(esc).join('</b>, <b>') + '</b>' : '') + '</div>';
+  } else if (B){
+    html += '<div class="note">Sumber B memakai kolom <b>' + esc(B.column) + '</b> (satuan: ' + esc(B.unit) + '). Contoh nilai: ' + (B.samples.length ? B.samples.map(esc).join(' · ') : '—') +
+      '. Baris tanpa nilai response time (tidak dihitung): ' + nf(Ball.noRt) + ' dari ' + nf(B.rows) + ' interaksi ' + chLabel + ' pada rentang ini. Kalau angkanya terlihat keliru (mis. satuannya detik), ubah "ticket_response_unit" di Setting.</div>';
+  }
+  html += '<div class="note"><b>Kenapa angkanya bisa beda:</b> A menghitung setiap pasangan pesan masuk → balasan dalam satu session (satu session bisa punya banyak balasan) berdasarkan jam balasan dikirim; B menghitung satu angka per interaksi/tiket berdasarkan jam interaksi dimulai, sesuai definisi kolom Response Time di sistem ticketing.</div>';
+  if (r.days && r.days.length){
+    html += '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tanggal</th><th class="num">A balasan</th><th class="num">A SLA</th><th class="num">B interaksi</th><th class="num">B SLA</th><th class="num">Selisih (poin)</th><th class="num">B CASN</th><th class="num">B CASN SLA</th></tr></thead><tbody>' +
+      r.days.map(d => {
+        const diff = d.a.n && d.bAll.n ? d.a.sla - d.bAll.sla : null;
+        const f = (x) => x.n ? dec(x.sla, 1) + '%' : '—';
+        return '<tr><td>' + esc(dmy(d.d)) + '</td><td class="num">' + nf(d.a.n) + '</td><td class="num">' + f(d.a) + '</td><td class="num">' + nf(d.bAll.n) + '</td><td class="num">' + f(d.bAll) + '</td><td class="num">' +
+          (diff === null ? '—' : (diff >= 0 ? '+' : '') + dec(diff, 1)) + '</td><td class="num">' + nf(d.bCasn.n) + '</td><td class="num">' + f(d.bCasn) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  } else {
+    html += '<div class="empty">Tidak ada data pada rentang tanggal/jam ini.</div>';
+  }
+  box.innerHTML = html;
+}
+let slaTimer = null;
+function slaLoad(){
+  clearTimeout(slaTimer);
+  slaTimer = setTimeout(async () => {
+    const my = ++sla.seq;
+    sla.loading = true; sla.err = null; slaRender();
+    const q = new URLSearchParams({ channel: sla.channel, h1: sla.h1, h2: sla.h2, limit: sla.limit });
+    if (sla.from) q.set('from', sla.from);
+    if (sla.to) q.set('to', sla.to);
+    try {
+      const res = await fetch('/api/casn-sla?' + q.toString());
+      const j = await res.json();
+      if (my !== sla.seq) return;
+      if (!res.ok) throw new Error(j.error || ('status ' + res.status));
+      sla.res = j;
+    } catch (e) { if (my !== sla.seq) return; sla.err = e.message; }
+    sla.loading = false; slaRender();
+  }, 250);
+}
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-sla]'); if (!el) return;
+  const k = el.getAttribute('data-sla');
+  if (k === 'h1' || k === 'h2') sla[k] = parseInt(el.value, 10);
+  else if (k === 'limit') sla.limit = Math.max(1, parseFloat(el.value) || 15);
+  else sla[k] = el.value;
+  if (sla.h2 < sla.h1){ if (k === 'h1') { sla.h2 = sla.h1; const x = document.querySelector('[data-sla=h2]'); if (x) x.value = sla.h2; } else { sla.h1 = sla.h2; const x = document.querySelector('[data-sla=h1]'); if (x) x.value = sla.h1; } }
+  slaLoad();
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-sla-reset]')) return;
+  Object.assign(sla, { channel: 'email', from: '', to: '', h1: 0, h2: 23, limit: 15 });
+  $('sla-card').outerHTML = slaCard(); slaLoad();
+});
+
 // ---------------------------------------------------------------- Tab Interaksi
 function renderInteraksi(){
   const I = data.interactions, total = I.total;
@@ -474,6 +566,8 @@ function renderInteraksi(){
     '<div class="mini"><div class="m-label">SCR Voice</div><div class="m-val">' + (V.scr == null ? '—' : dec(V.scr, 2) + '%') + '</div><div class="m-note">' + (V.offered ? nf(V.answered) + ' answered dari ' + nf(V.offered) + ' offered' : 'belum ada data') + '</div></div>' +
     '<div class="mini"><div class="m-label">AHT Voice</div><div class="m-val">' + (V.ahtSec == null ? '—' : dec(V.ahtSec, 0) + ' dtk') + '</div><div class="m-note">' + (V.ahtSec == null ? 'belum ada data' : esc(secTxt(V.ahtSec)) + ' per call answered') + '</div></div>' +
     '</div><div class="note">Response time, SCR, dan AHT bersifat universal (semua customer) karena data sumbernya tidak memuat kategori customer. SCR = (offered − abandon) / offered. AHT = rata-rata talktime call yang tidak abandon.</div></div></div>';
+
+  html += slaCard();
 
   // top kategori
   html += '<div class="card"><h2>Top Kategori Interaksi CASN <span class="h-sub range-sub"></span></h2><div class="card-body">' + filterBar() + '<div id="top-int"></div></div></div>';
@@ -572,7 +666,7 @@ document.addEventListener('click', (e) => {
   const bar = e.target.closest('[data-day]');
   if (bar){
     selDay = selDay === bar.dataset.day ? '' : bar.dataset.day;
-    const keep = window.scrollY; $('tab-int').innerHTML = renderInteraksi(); renderTops(); catTrendChart(); dayDrill(selDay); window.scrollTo(0, keep);
+    const keep = window.scrollY; $('tab-int').innerHTML = renderInteraksi(); renderTops(); catTrendChart(); slaRender(); dayDrill(selDay); window.scrollTo(0, keep);
     return;
   }
   const tb = e.target.closest('.tab');

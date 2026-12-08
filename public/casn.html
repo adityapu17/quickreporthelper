@@ -396,8 +396,8 @@ function catTrendChart(){
   const sumN = days.reduce((a, x) => a + x.n, 0), sumT = days.reduce((a, x) => a + x.total, 0);
   const active = days.filter(x => x.total > 0);
   const peak = days.reduce((b, x) => (x.n > (b ? b.n : 0) ? x : b), null);
-  const n = days.length, barW = 22, gap = 12, padL = 38, padT = 34, padB = 44, H = 290;
-  const slot = barW * 2 + gap, innerH = H - padT - padB, W = padL + n * slot + gap;
+  const n = days.length, barW = 34, gap = 10, padL = 38, padT = 58, padB = 44, H = 310;
+  const slot = barW + gap, innerH = H - padT - padB, W = padL + n * slot + gap;
   const top = niceMax(Math.max.apply(null, days.map(x => x.total).concat([1])));
   let g = '', bars = '', lbl = '';
   for (let i = 0; i <= 4; i++){
@@ -407,15 +407,18 @@ function catTrendChart(){
   }
   days.forEach((x, i) => {
     const bx = padL + gap / 2 + i * slot, hT = x.total / top * innerH, h = x.n / top * innerH;
-    const yT = padT + innerH - hT, y = padT + innerH - h, cx = bx + barW;
+    const yT = padT + innerH - hT, y = padT + innerH - h, cx = bx + barW / 2, inW = Math.round(barW * 0.58), inX = cx - inW / 2;
     const tip = dmy(x.d) + ' (' + DAY_ABBR[x.dow] + ')\nTotal interaksi CASN: ' + nf(x.total) + '\nKategori ini: ' + nf(x.n) + ' (' + pct(x.n, x.total) + ')';
-    bars += '<g><title>' + esc(tip) + '</title><rect x="' + (bx - 3) + '" y="' + padT + '" width="' + (barW * 2 + 6) + '" height="' + (innerH + 1) + '" fill="transparent"/>' +
-      (x.total ? '<rect x="' + bx + '" y="' + yT + '" width="' + barW + '" height="' + Math.max(1, hT) + '" rx="2" fill="#b8c4d6"/>' : '') +
-      (x.n ? '<rect x="' + (bx + barW) + '" y="' + y + '" width="' + barW + '" height="' + Math.max(1, h) + '" rx="2" fill="#2f6fd0"/>' : '') + '</g>';
-    if (x.total) bars += '<text x="' + (bx + barW / 2) + '" y="' + (yT - 4) + '" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6b7a8f" pointer-events="none">' + nf(x.total) + '</text>';
+    bars += '<g><title>' + esc(tip) + '</title><rect x="' + (bx - 3) + '" y="' + padT + '" width="' + (barW + 6) + '" height="' + (innerH + 1) + '" fill="transparent"/>' +
+      (x.total ? '<rect x="' + bx + '" y="' + yT + '" width="' + barW + '" height="' + Math.max(1, hT) + '" rx="2" fill="#c5cfdd"/>' : '') +
+      (x.n ? '<rect x="' + inX + '" y="' + y + '" width="' + inW + '" height="' + Math.max(1, h) + '" rx="2" fill="#2f6fd0"/>' : '') + '</g>';
+    // label total di atas batang abu; kalau terlalu dekat dengan label kategori, naikkan
+    const close = x.n && (y - yT) < 28;
+    if (x.total) bars += '<text x="' + cx + '" y="' + (yT - 4 - (close ? 24 : 0)) + '" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6b7a8f" pointer-events="none">' + nf(x.total) + '</text>';
     if (x.n){
-      bars += '<text x="' + (bx + barW + barW / 2) + '" y="' + (y - 15) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2f6fd0" pointer-events="none">' + pct(x.n, x.total).replace(',0%', '%') + '</text>' +
-              '<text x="' + (bx + barW + barW / 2) + '" y="' + (y - 4) + '" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1f4f9c" pointer-events="none">' + nf(x.n) + '</text>';
+      const ly = close ? yT - 4 : y - 4;
+      bars += '<text x="' + cx + '" y="' + (ly - 11) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2f6fd0" pointer-events="none">' + pct(x.n, x.total).replace(',0%', '%') + '</text>' +
+              '<text x="' + cx + '" y="' + ly + '" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1f4f9c" pointer-events="none">' + nf(x.n) + '</text>';
     }
     const col = x.weekend ? '#c0392b' : '#6b7a8f', fw = x.weekend ? 700 : 400;
     lbl += '<text x="' + cx + '" y="' + (H - padB + 15) + '" text-anchor="middle" font-size="9.5" fill="' + col + '" font-weight="' + fw + '">' + DAY_ABBR[x.dow] + '</text>' +
@@ -429,8 +432,8 @@ function catTrendChart(){
     '<div class="mini"><div class="m-label">Rata-rata per hari</div><div class="m-val">' + (active.length ? dec(sumN / active.length, 1) : '—') + '</div><div class="m-note">dari ' + nf(active.length) + ' hari yang ada interaksi CASN</div></div>' +
     '<div class="mini"><div class="m-label">Rata-rata % harian</div><div class="m-val">' + (active.length ? dec(avgPct, 1) + '%' : '—') + '</div><div class="m-note">dari total CASN hari itu</div></div>' +
     '<div class="mini"><div class="m-label">Hari tertinggi</div><div class="m-val">' + (peak && peak.n ? nf(peak.n) : '—') + '</div><div class="m-note">' + (peak && peak.n ? esc(dmy(peak.d)) + ' · ' + pct(peak.n, peak.total) : 'belum ada') + '</div></div></div>' +
-    '<div class="legend" style="margin:0 0 6px"><span class="lg"><i style="background:#b8c4d6"></i>Total interaksi CASN</span><span class="lg"><i style="background:#2f6fd0"></i>Kategori terpilih (angka + % dari total hari itu)</span></div><div class="daychart"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per kategori per hari">' + g + bars + lbl + '</svg></div>' +
-    '<div class="note">Batang abu = total interaksi CASN hari itu, batang biru = kategori terpilih; angka biru = persentase kategori terhadap total CASN hari itu, di bawahnya jumlahnya. Tanggal dibaca dalam WIB, dihitung dari ' + esc(dmy(data.start)) + '. Label tanggal merah = Sabtu/Minggu.</div>';
+    '<div class="legend" style="margin:0 0 6px"><span class="lg"><i style="background:#b8c4d6"></i>Total interaksi CASN</span><span class="lg"><i style="background:#2f6fd0"></i>Kategori terpilih, di depan (angka + % dari total hari itu)</span></div><div class="daychart"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per kategori per hari">' + g + bars + lbl + '</svg></div>' +
+    '<div class="note">Batang abu (belakang) = total interaksi CASN hari itu, batang biru (depan) = kategori terpilih; angka biru = persentase kategori terhadap total CASN hari itu, di bawahnya jumlahnya. Tanggal dibaca dalam WIB, dihitung dari ' + esc(dmy(data.start)) + '. Label tanggal merah = Sabtu/Minggu.</div>';
 }
 
 

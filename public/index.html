@@ -2341,7 +2341,6 @@ function cutPayload(p, day){
   const dayOf = (v) => { if (!v) return null; const d = new Date(v); return isNaN(d) ? null : d.getDate(); };
   const keep = (v) => { const d = dayOf(v); return d !== null && d <= day; };
   return Object.assign({}, p, {
-    label: p.label + ' (tgl 1-' + day + ')',
     rows: (p.rows || []).filter(r => keep(r.channel === 'manual' ? r.dateOpen : r.dateStart)),
     gaps: (p.gaps || []).filter(g => keep(g.date)),
     voiceRecords: (p.voiceRecords || []).filter(v => keep(v.date))
@@ -2362,7 +2361,7 @@ document.getElementById('btn-compare-db').addEventListener('click', async () => 
       if (WEEKLY) pa = cutPayload(pa, cutDay);
       Object.assign(curr, load(pa));
       Object.assign(prev, { ticket: null, detail: null, voice: null });
-      st.textContent = `Dimuat ✓ ${pa.label}`;
+      st.textContent = `Dimuat ✓ ${pa.label}` + (WEEKLY ? ` (tgl 1-${cutDay})` : '');
     } else {
       const [ya, ma] = valA.split('-').map(Number);
       let [payloadA, payloadB] = await Promise.all([apiLoadPeriod(ya, ma), apiLoadPeriod(yb, mb)]);
@@ -2371,8 +2370,9 @@ document.getElementById('btn-compare-db').addEventListener('click', async () => 
       const [newer, older] = (ya*100+ma) >= (yb*100+mb) ? [payloadA, payloadB] : [payloadB, payloadA];
       Object.assign(curr, load(newer));
       Object.assign(prev, load(older));
-      st.textContent = `Compare ✓ ${older.label} vs ${newer.label}`;
+      st.textContent = `Compare ✓ ${older.label} vs ${newer.label}` + (WEEKLY ? ` (tgl 1-${cutDay})` : '');
     }
+    if (WEEKLY) document.getElementById('page-title').textContent = 'Weekly Report Interaction (tgl 1-' + cutDay + ')';
     resetUploadUi();
     updateChannelOptions();
     render();

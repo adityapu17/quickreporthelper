@@ -303,7 +303,7 @@ function niceMax(v){
 }
 function dailyCard(){
   const m = dailyModel();
-  let html = '<div class="card"><h2>Grafik Interaksi Harian CASN <span class="h-sub">klik batang untuk melihat top 5 kategori hari itu</span></h2><div class="card-body">';
+  let html = '<div class="card"><h2>Grafik Interaksi Harian CASN <span class="h-sub">klik batang untuk melihat top 10 kategori hari itu</span></h2><div class="card-body">';
   if (!m) return html + '<div class="empty">Belum ada interaksi CASN.</div></div></div>';
   const n = m.days.length, barW = 22, gap = 6, padL = 38, padT = 22, padB = 44, H = 250;
   const innerH = H - padT - padB, W = padL + n * (barW + gap) + gap;
@@ -345,9 +345,9 @@ function dayDrill(day){
   const el = $('day-drill'); if (!el) return;
   if (!day){ el.innerHTML = ''; return; }
   const m = dailyModel(), x = m && m.days.find(z => z.d === day);
-  const cats = (data.interactions.catByDay || []).filter(r => r.d === day).sort((a, b) => b.n - a.n || a.cat.localeCompare(b.cat)).slice(0, 5);
+  const cats = (data.interactions.catByDay || []).filter(r => r.d === day).sort((a, b) => b.n - a.n || a.cat.localeCompare(b.cat)).slice(0, 10);
   const total = x ? x.total : 0;
-  el.innerHTML = '<div class="dd-box"><div class="dd-t">Top 5 kategori · ' + esc(dmy(day)) + ' — ' + nf(total) + ' interaksi' +
+  el.innerHTML = '<div class="dd-box"><div class="dd-t">Top 10 kategori · ' + esc(dmy(day)) + ' — ' + nf(total) + ' interaksi' +
     (x ? ' (' + m.order.filter(c => x.parts[c]).map(c => esc(CH_LABEL[c] || c) + ' ' + nf(x.parts[c])).join(', ') + ')' : '') + '</div>' +
     (cats.length ? '<table><tbody>' + cats.map((c, i) => '<tr><td>' + (i + 1) + '.</td><td>' + esc(c.cat) + '</td><td class="num">' + nf(c.n) + '</td><td class="num">' + pct(c.n, total) + '</td></tr>').join('') + '</tbody></table>' : '<span>Tidak ada interaksi CASN pada hari ini.</span>') + '</div>';
 }

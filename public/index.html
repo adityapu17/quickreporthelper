@@ -145,16 +145,20 @@
   .bot-helper button{ border:none; border-radius:10px; width:36px; height:36px; padding:2px; background:none; }
   .bot-helper button:hover{ background:var(--paper); border:none; }
   .bot-helper button img{ width:100%; height:100%; object-fit:contain; display:block; animation:botFloat 3.2s ease-in-out infinite; }
+  html.weekly-mode #upload-card, html.weekly-mode #app-tabs{ display:none !important; }
+  html.weekly-mode span.weekly-only{ display:inline-flex !important; }
+  html.weekly-mode div.weekly-only{ display:block !important; }
 </style>
 <link rel="stylesheet" href="/shell.css">
 </head>
 <body data-section="monthly">
+<script>if (new URLSearchParams(location.search).get('mode') === 'weekly') { document.body.setAttribute('data-section', 'weekly'); document.title = 'Weekly Report Interaction - Intan'; document.documentElement.classList.add('weekly-mode'); }</script>
 <script src="/shell.js"></script>
 <button class="exit-capture" id="btn-exit-capture">✕ Keluar Mode Capture</button>
 
 <header>
   <div>
-    <h1>Monthly Report Interaction</h1>
+    <h1 id="page-title">Monthly Report Interaction</h1>
   </div>
   <div class="header-account">
     <span id="whoami"></span>
@@ -169,7 +173,7 @@
   </div>
 </header>
 
-<div class="app-tabs">
+<div class="app-tabs" id="app-tabs">
   <a href="/" class="active">Data Tersimpan</a>
   <a href="/database">Kelola Database</a>
 </div>
@@ -216,16 +220,18 @@
   </div>
 
   <div class="card" id="db-panel" style="max-width:980px;">
-    <h2>Data Tersimpan (Database)</h2>
+    <h2 id="db-panel-title">Data Tersimpan (Database)</h2>
     <div style="padding:16px 20px 20px;">
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
         <span style="font-size:12.5px; font-weight:600; color:var(--slate-soft);">Bandingkan:</span>
         <select id="db-compare-a" style="min-width:190px;"><option value="">Memuat periode…</option></select>
         <span style="font-size:12.5px; color:var(--slate-soft);">vs</span>
         <select id="db-compare-b" style="min-width:190px;"><option value="">Memuat periode…</option></select>
+        <span class="weekly-only" style="display:none; align-items:center; gap:8px;"><span style="font-size:12.5px; font-weight:600; color:var(--slate-soft);">sampai tanggal</span><select id="db-cutoff" style="min-width:80px;" aria-label="Sampai tanggal"></select></span>
         <button class="ghost" id="btn-compare-db">Compare</button>
         <span class="status" id="db-status"></span>
       </div>
+      <div class="weekly-only" style="display:none; font-size:11.5px; color:var(--slate-soft); margin-top:10px;">Month to date: kedua bulan dipotong di tanggal yang sama, mis. pilih tanggal 12 maka dibandingkan tgl 1-12 bulan pembanding vs tgl 1-12 bulan utama. Interaksi/tiket yang tanggalnya kosong tidak ikut dihitung.</div>
       <div style="font-size:11.5px; color:var(--slate-soft); margin-top:10px;">Default: bulan sebelum bulan terakhir di database dibandingkan dengan bulan terakhir. Pilih "tanpa pembanding" di kotak pertama untuk melihat satu bulan saja.</div>
     </div>
   </div>
@@ -2319,23 +2325,48 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
 fetch('/api/me').then(r => r.ok ? r.json() : null).then(data => {
   if (data && data.email) document.getElementById('whoami').textContent = data.email;
 }).catch(() => {});
+// ============ MODE WEEKLY (month to date) ============
+const WEEKLY = new URLSearchParams(location.search).get('mode') === 'weekly';
+(function initWeekly(){
+  if (!WEEKLY) return;
+  document.getElementById('page-title').textContent = 'Weekly Report Interaction';
+  document.getElementById('db-panel-title').textContent = 'Compare Month to Date';
+  const bub = document.querySelector('#bot-bubble'); if (bub) bub.innerHTML = '<b>Cara pakai halaman ini</b>Pilih dua bulan di kartu Compare Month to Date, lalu pilih "sampai tanggal" (mis. 12). Kedua bulan dipotong di tanggal yang sama, jadi yang dibandingkan adalah tgl 1-12 bulan pembanding vs tgl 1-12 bulan utama. Data diambil dari database (upload dilakukan di menu Monthly).';
+  const sel = document.getElementById('db-cutoff');
+  const today = new Date().getDate();
+  sel.innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${i + 1 === today ? ' selected' : ''}>${i + 1}</option>`).join('');
+})();
+// Potong data satu periode sampai tanggal `day` (bagian tanggal 1..day), memakai tanggal yang sama dengan yang dipakai halaman ini.
+function cutPayload(p, day){
+  const dayOf = (v) => { if (!v) return null; const d = new Date(v); return isNaN(d) ? null : d.getDate(); };
+  const keep = (v) => { const d = dayOf(v); return d !== null && d <= day; };
+  return Object.assign({}, p, {
+    label: p.label + ' (tgl 1-' + day + ')',
+    rows: (p.rows || []).filter(r => keep(r.channel === 'manual' ? r.dateOpen : r.dateStart)),
+    gaps: (p.gaps || []).filter(g => keep(g.date)),
+    voiceRecords: (p.voiceRecords || []).filter(v => keep(v.date))
+  });
+}
 document.getElementById('btn-compare-db').addEventListener('click', async () => {
   const valA = document.getElementById('db-compare-a').value;
   const valB = document.getElementById('db-compare-b').value;
   if (!valB || !valB.includes('-')) return;
   const st = document.getElementById('db-status');
+  const cutDay = WEEKLY ? (parseInt(document.getElementById('db-cutoff').value, 10) || 31) : 31;
   st.textContent = 'Memuat perbandingan...';
   try {
     const [yb, mb] = valB.split('-').map(Number);
     const load = (p) => ({ ticket: rowsToTicketData(p), detail: rowsToGapsByChannel(p.gaps), voice: rowsToVoiceRecords(p.voiceRecords) });
     if (!valA || valA === 'none' || !valA.includes('-')) {
-      const pa = await apiLoadPeriod(yb, mb);
+      let pa = await apiLoadPeriod(yb, mb);
+      if (WEEKLY) pa = cutPayload(pa, cutDay);
       Object.assign(curr, load(pa));
       Object.assign(prev, { ticket: null, detail: null, voice: null });
       st.textContent = `Dimuat ✓ ${pa.label}`;
     } else {
       const [ya, ma] = valA.split('-').map(Number);
-      const [payloadA, payloadB] = await Promise.all([apiLoadPeriod(ya, ma), apiLoadPeriod(yb, mb)]);
+      let [payloadA, payloadB] = await Promise.all([apiLoadPeriod(ya, ma), apiLoadPeriod(yb, mb)]);
+      if (WEEKLY) { payloadA = cutPayload(payloadA, cutDay); payloadB = cutPayload(payloadB, cutDay); }
       // Newer period as "curr", older as "prev" (by year-month) so growth reads naturally.
       const [newer, older] = (ya*100+ma) >= (yb*100+mb) ? [payloadA, payloadB] : [payloadB, payloadA];
       Object.assign(curr, load(newer));

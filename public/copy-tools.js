@@ -7,7 +7,7 @@
    grafik/tabel yang dirender ulang tetap dapat tombol. */
 (function () {
   var sec = document.body.getAttribute('data-section');
-  if (['monthly', 'summary', 'daily', 'ticketing', 'casn'].indexOf(sec) === -1) return;
+  if (['monthly', 'weekly', 'summary', 'daily', 'ticketing', 'casn'].indexOf(sec) === -1) return;
   if (/\/database(\.html)?$/.test(location.pathname)) return; // halaman kelola DB, bukan laporan
 
   // ---------- style ----------

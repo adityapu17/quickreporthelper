@@ -153,7 +153,7 @@ async function handleGet(context) {
       const out = [];
       for (let i = 0; i < ids.length; i += 80) {
         const part = ids.slice(i, i + 80);
-        const sql = 'SELECT id, period_id, sub_category_raw, detail_sub_category, date_open, escalated, raw_json FROM tickets WHERE ' + where +
+        const sql = 'SELECT id, period_id, main_category, sub_category_raw, detail_sub_category, date_open, escalated, raw_json FROM tickets WHERE ' + where +
                     ' AND period_id IN (' + part.map(() => '?').join(',') + ')';
         const { results } = await env.DB.prepare(sql).bind(...extraBind, ...part).all();
         (results || []).forEach(r => out.push(r));
@@ -216,7 +216,12 @@ async function handleGet(context) {
       });
     });
     const catMaps = {};
-    SUBS.forEach(s => { catMaps[s.key] = new Map(); });
+    // Top kategori per main category: all, informasi, permintaan, keluhan, dan gabungan permintaan+keluhan (pk)
+    const CAT_FILTERS = ['all', 'informasi', 'permintaan', 'keluhan', 'pk'];
+    SUBS.forEach(s => { catMaps[s.key] = {}; CAT_FILTERS.forEach(f => { catMaps[s.key][f] = new Map(); }); });
+    const catTotals = {};
+    SUBS.forEach(s => { catTotals[s.key] = { all: 0, informasi: 0, permintaan: 0, keluhan: 0, pk: 0 }; });
+    const mainKeyOf = (v) => { const m = String(v || '').toLowerCase(); return m.includes('informasi') ? 'informasi' : m.includes('permintaan') ? 'permintaan' : m.includes('keluhan') ? 'keluhan' : null; };
     let totalEscalated = 0;
     const rowsBySub = {};
     SUBS.forEach(s => { rowsBySub[s.key] = []; });
@@ -245,13 +250,18 @@ async function handleGet(context) {
       {
         const cat = String(rawOf(p, 'ticket_detail_subcategory') || p.t.detail_sub_category || '').trim() || '(Tanpa kategori)';
         const comp = String(rawOf(p, 'ticket_company') || '').trim() || '(Tanpa nama perusahaan)';
-        const cm = catMaps[sk];
-        const ck = cat.toLowerCase();
-        if (!cm.has(ck)) cm.set(ck, { name: cat, count: 0, companies: new Map() });
-        const ce = cm.get(ck); ce.count++;
-        const pk = comp.toLowerCase();
-        if (!ce.companies.has(pk)) ce.companies.set(pk, { name: comp, count: 0 });
-        ce.companies.get(pk).count++;
+        const mk = mainKeyOf(p.t.main_category);
+        const fl = ['all'];
+        if (mk) { fl.push(mk); if (mk !== 'informasi') fl.push('pk'); }
+        const ck = cat.toLowerCase(), pk = comp.toLowerCase();
+        fl.forEach(f => {
+          catTotals[sk][f]++;
+          const cm = catMaps[sk][f];
+          if (!cm.has(ck)) cm.set(ck, { name: cat, count: 0, companies: new Map() });
+          const ce = cm.get(ck); ce.count++;
+          if (!ce.companies.has(pk)) ce.companies.set(pk, { name: comp, count: 0 });
+          ce.companies.get(pk).count++;
+        });
       }
 
       const sev = normSeverity(rawOf(p, 'ticket_severity'));
@@ -363,7 +373,7 @@ async function handleGet(context) {
         .filter(r => r.hours !== null && r.state !== 'outstanding')
         .sort((a, b) => b.hours - a.hours)
         .slice(0, 10);
-      o.topCategories = Array.from(catMaps[s.key].values())
+      const topOf = (m) => Array.from(m.values())
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
         .slice(0, 10)
         .map(c => {
@@ -372,6 +382,10 @@ async function handleGet(context) {
           const rest = comps.slice(10);
           return { name: c.name, count: c.count, companies: top, otherCompanies: { distinct: rest.length, count: rest.reduce((n, x) => n + x.count, 0) } };
         });
+      o.topCategories = topOf(catMaps[s.key].all);
+      o.topCategoriesBy = {};
+      CAT_FILTERS.forEach(f => { if (f !== 'all') o.topCategoriesBy[f] = topOf(catMaps[s.key][f]); });
+      o.catTotals = catTotals[s.key];
     });
 
     return Response.json({
@@ -398,4 +412,4 @@ async function handleGet(context) {
   }
 }
 
-export const onRequestGet = (context) => cachedJson(context, () => handleGet(context));
+export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), 2);

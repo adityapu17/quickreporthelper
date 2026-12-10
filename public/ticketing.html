@@ -92,6 +92,9 @@
   .mini .m-hint{ font-size:11px; color:var(--teal); margin-top:4px; font-weight:600; }
   .ofilters{ display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 12px; }
   .ofilters .chip{ padding:5px 12px; font-size:12px; }
+  .cfilters{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 10px; }
+  .cfilters .chip{ padding:5px 12px; font-size:12px; }
+  .cfilters .chip .cnt{ opacity:.75; margin-left:5px; font-variant-numeric:tabular-nums; }
   .ofilters .chip .cnt{ opacity:.75; margin-left:5px; font-variant-numeric:tabular-nums; }
   details.skipped{ margin-top:10px; border:1px solid var(--line); border-radius:10px; background:#fff; }
   details.skipped summary{ cursor:pointer; padding:9px 14px; font-size:12.5px; font-weight:600; color:var(--amber); }
@@ -230,7 +233,13 @@ let selectAll = false;
 let channel = 'all';       // filter Channel (Source Name): 'all' | nilai | '__none__'
 let data = null;           // response /api/ticketing
 let activeSub = 'emeterai';
-let showOut = false, outFilter = 'Semua', skipOpen = false, catOpen = null;
+let showOut = false, outFilter = 'Semua', skipOpen = false, catOpen = null, catFilter = 'all';
+const CAT_FILTER_LABEL = { all: 'Semua', informasi: 'Informasi', permintaan: 'Permintaan', keluhan: 'Keluhan', pk: 'Permintaan + Keluhan' };
+function catView(s){
+  const list = catFilter === 'all' ? s.topCategories : ((s.topCategoriesBy || {})[catFilter] || []);
+  const total = catFilter === 'all' ? s.total : ((s.catTotals || {})[catFilter] || 0);
+  return { list: list || [], total: total };
+}
 let reqSeq = 0, debounceT = null;
 
 const $ = (id) => document.getElementById(id);
@@ -382,17 +391,18 @@ function slaBar(on, bad){
 
 // Data untuk tombol Copy Summary / Copy Full Tree (lihat copy-tools.js)
 function registerTicketTree(s){
+  var cv = catView(s);
   var pctTxt = function (c, total) { return (total ? String(Math.round(c / total * 1000) / 10).replace('.', ',') : '0') + '%'; };
   window.QR_TREE_DATA = window.QR_TREE_DATA || {};
   window.QR_TREE_DATA['ticket-cat'] = {
     summary: function () {
       return { head: ['#', 'Kategori', 'Jumlah Tiket', 'Persen'], num: [2, 3],
-        rows: (s.topCategories || []).map(function (c, i) { return [i + 1, c.name, nf(c.count), pctTxt(c.count, s.total)]; }) };
+        rows: cv.list.map(function (c, i) { return [i + 1, c.name, nf(c.count), pctTxt(c.count, cv.total)]; }) };
     },
     full: function () {
       var rows = [], ind = '\u00A0\u00A0\u00A0\u00A0';
-      (s.topCategories || []).forEach(function (c, i) {
-        var r = [(i + 1) + '. ' + c.name, nf(c.count), pctTxt(c.count, s.total)]; r.bold = true; rows.push(r);
+      cv.list.forEach(function (c, i) {
+        var r = [(i + 1) + '. ' + c.name, nf(c.count), pctTxt(c.count, cv.total)]; r.bold = true; rows.push(r);
         (c.companies || []).forEach(function (x) { rows.push([ind + x.name, nf(x.count), pctTxt(x.count, c.count)]); });
         if (c.otherCompanies && c.otherCompanies.distinct) rows.push([ind + '+ ' + nf(c.otherCompanies.distinct) + ' perusahaan lain', nf(c.otherCompanies.count), pctTxt(c.otherCompanies.count, c.count)]);
       });
@@ -470,10 +480,15 @@ function renderDetail(){
     }).join('') + '</tbody></table></div>';
 
   // 15. top 10 kategori terbanyak (klik untuk lihat perusahaan)
-  h += '<div class="sec-title">Top 10 Kategori Tiket Terbanyak </div>';
-  if (!s.topCategories.length) h += '<div class="hint">Belum ada tiket di sub category ini.</div>';
-  else h += '<div class="cat-list" data-qr-tree="ticket-cat">' + s.topCategories.map((c, i) => {
-    const share = s.total ? Math.round(c.count / s.total * 1000) / 10 : 0;
+  const cv = catView(s);
+  h += '<div class="sec-title">Top 10 Kategori Tiket Terbanyak ' + (catFilter === 'all' ? '' : '<span style="text-transform:none;letter-spacing:0;font-weight:400">(main category: ' + CAT_FILTER_LABEL[catFilter] + ')</span>') + '</div>';
+  h += '<div class="cfilters" id="cat-filter">' + Object.keys(CAT_FILTER_LABEL).map(k => {
+    const n = k === 'all' ? s.total : ((s.catTotals || {})[k] || 0);
+    return '<button type="button" class="chip' + (catFilter === k ? ' on' : '') + '" data-cf="' + k + '">' + CAT_FILTER_LABEL[k] + '<span class="cnt">' + nf(n) + '</span></button>';
+  }).join('') + '</div>';
+  if (!cv.list.length) h += '<div class="hint">Belum ada tiket' + (catFilter === 'all' ? ' di sub category ini.' : ' dengan main category ' + CAT_FILTER_LABEL[catFilter] + ' di sub category ini.') + '</div>';
+  else h += '<div class="cat-list" data-qr-tree="ticket-cat">' + cv.list.map((c, i) => {
+    const share = cv.total ? Math.round(c.count / cv.total * 1000) / 10 : 0;
     const open = catOpen === i;
     let item = '<button type="button" class="cat-item' + (open ? ' on' : '') + '" data-c="' + i + '" aria-expanded="' + open + '"><span class="cat-rank">' + (i + 1) + '</span><span class="cat-name" title="' + esc(c.name) + '">' + esc(c.name) + '</span><span class="cat-count">' + nf(c.count) + ' <span class="muted">(' + String(share).replace('.', ',') + '%)</span></span></button>';
     if (open) {
@@ -486,6 +501,7 @@ function renderDetail(){
 
   registerTicketTree(s);
   $('detail').innerHTML = h;
+  document.querySelectorAll('#cat-filter .chip').forEach(b => b.addEventListener('click', () => { catFilter = b.dataset.cf; catOpen = null; renderDetail(); }));
   document.querySelectorAll('#detail .cat-item').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.c; catOpen = catOpen === i ? null : i; renderDetail(); }));
   const sk = $('skipped-box');
   if (sk) {

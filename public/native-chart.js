@@ -111,9 +111,18 @@
   }
 
   // ---------- spec -> PPTX ----------
-  function build(spec) {
+  function newDeck() {
     var pptx = new window.PptxGenJS();
     pptx.layout = 'LAYOUT_WIDE'; // 13.33 x 7.5 in
+    return pptx;
+  }
+  function build(spec) {
+    var pptx = newDeck();
+    addChartSlide(pptx, spec);
+    return pptx;
+  }
+  // satu slide = satu chart native
+  function addChartSlide(pptx, spec) {
     var slide = pptx.addSlide();
     var FONT = 'Calibri';
     var area = { x: 0.4, y: 0.35, w: 12.53, h: 6.8 };
@@ -141,7 +150,7 @@
         dataBorder: { pt: 2, color: 'FFFFFF' }
       });
       slide.addChart(spec.doughnut ? pptx.charts.DOUGHNUT : pptx.charts.PIE, data, o);
-      return pptx;
+      return;
     }
 
     function dataOf(list) { return list.map(function (s) { return { name: s.name, labels: levelsOf(spec.labels), values: s.values }; }); }
@@ -190,7 +199,6 @@
       }
       slide.addChart(groups, o2);
     }
-    return pptx;
   }
 
   function fileName(spec) {
@@ -201,5 +209,14 @@
     return loadLib().then(function () { return build(spec).writeFile({ fileName: fileName(spec) }); });
   }
 
-  window.QRNative = { fromChartJs: fromChartJs, build: build, download: download, hex: hex };
+  // banyak grafik -> satu file, satu slide per grafik (urutan sesuai array)
+  function downloadAll(specs, name) {
+    return loadLib().then(function () {
+      var pptx = newDeck();
+      specs.forEach(function (sp) { addChartSlide(pptx, sp); });
+      return pptx.writeFile({ fileName: name || 'grafik_full_native.pptx' });
+    });
+  }
+
+  window.QRNative = { fromChartJs: fromChartJs, build: build, download: download, downloadAll: downloadAll, hex: hex };
 })();

@@ -129,6 +129,23 @@
     if (!spec.title) spec = Object.assign({}, spec, { title: chartTitle(src) });
     return spec;
   }
+  // Kumpulkan spec semua grafik native yang sedang tampil di dalam root (urutan DOM).
+  // prefix ditambahkan ke judul tiap grafik (mis. nama channel). Dipakai tombol "Grafik Full (PPTX)".
+  function collectNativeSpecs(root, prefix) {
+    var out = [];
+    [].forEach.call((root || document).querySelectorAll('canvas, svg[data-qr-chart]'), function (el) {
+      if (el.closest(SKIP) || el.closest('.qr-copybar') || !shown(el)) return;
+      var r = el.getBoundingClientRect();
+      if (el.tagName === 'CANVAS' ? (r.width < 120 || r.height < 80) : (r.width < 100 || r.height < 100)) return;
+      var sp = nativeSpec(el);
+      if (!sp) return;
+      if (prefix && String(sp.title || '').toLowerCase().indexOf(prefix.toLowerCase()) === -1) sp = Object.assign({}, sp, { title: prefix + ' - ' + (sp.title || 'Grafik') });
+      out.push(sp);
+    });
+    return out;
+  }
+  window.QRCollectNativeSpecs = function (root, prefix) { return loadNative().then(function () { return collectNativeSpecs(root, prefix); }); };
+
   function copyNative(src, btn) {
     flash(btn, true, 'Membuat PPTX…');
     loadNative().then(function () {

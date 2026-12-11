@@ -246,6 +246,7 @@
     </select>
     <button class="ghost" id="btn-copy-all" disabled>Copy semua tabel (text)</button>
     <button class="ghost" id="btn-capture-mode" disabled>Mode Capture</button>
+    <button class="ghost" id="btn-native-full" disabled title="Export semua grafik (per channel + ringkasan produk) jadi 1 file PPTX, 1 slide per grafik, chart native bisa di-resize">Grafik Full (PPTX)</button>
     <span class="status" id="status-line"></span>
   </div>
 
@@ -1480,6 +1481,7 @@ function updateChannelOptions(){
   const order = ['voice','email','whatsapp','manual'];
   const ordered = order.filter(c => chans.has(c)).concat([...chans].filter(c => !order.includes(c)));
   document.getElementById('view-select').disabled = !ordered.length;
+  document.getElementById('btn-native-full').disabled = !ordered.length;
   if (!ordered.length){ sel.disabled = true; return; }
   ordered.forEach(c => {
     const opt = document.createElement('option');
@@ -2635,6 +2637,50 @@ function refreshExtraAnalysis(){
 document.getElementById('channel-select').addEventListener('change', render);
 document.getElementById('view-select').addEventListener('change', applyView);
 document.getElementById('btn-copy-all').addEventListener('click', copyAllTables);
+// ---- Grafik Full (PPTX): semua grafik semua channel + tampilan produk dalam 1 file ----
+const nativeWait = (ms) => new Promise(res => setTimeout(res, ms));
+document.getElementById('btn-native-full').addEventListener('click', async (e) => {
+  const btn = e.currentTarget, orig = btn.textContent;
+  if (!curr.ticket || typeof window.QRCollectNativeSpecs !== 'function') return;
+  const viewSel = document.getElementById('view-select'), chanSel = document.getElementById('channel-select');
+  const keepView = viewSel.value, keepChan = chanSel.value;
+  const chans = [...chanSel.options].map(o => o.value);
+  const all = [];
+  btn.disabled = true; viewSel.disabled = true; chanSel.disabled = true;
+  try {
+    viewSel.value = 'channel';
+    for (let i = 0; i < chans.length; i++){
+      btn.textContent = 'Mengumpulkan ' + (CHANNEL_LABEL[chans[i]] || chans[i]) + '… (' + (i + 1) + '/' + (chans.length + 1) + ')';
+      chanSel.value = chans[i];
+      applyView();
+      await nativeWait(350);
+      const specs = await window.QRCollectNativeSpecs(document.getElementById('result'), CHANNEL_LABEL[chans[i]] || chans[i]);
+      specs.forEach(sp => all.push(sp));
+    }
+    btn.textContent = 'Mengumpulkan Ringkasan Produk… (' + (chans.length + 1) + '/' + (chans.length + 1) + ')';
+    viewSel.value = 'rollup';
+    applyView();
+    await nativeWait(350);
+    const rs = await window.QRCollectNativeSpecs(document.getElementById('rollup-result'), 'Ringkasan Produk');
+    rs.forEach(sp => all.push(sp));
+    if (!all.length){ btn.textContent = 'Tidak ada grafik'; }
+    else {
+      btn.textContent = 'Membuat PPTX (' + all.length + ' slide)…';
+      const stamp = (curr.ticket.periodLabel || 'bulan').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      await window.QRNative.downloadAll(all, (WEEKLY ? 'weekly' : 'monthly') + '_grafik_full_' + stamp + '_native.pptx');
+      btn.textContent = 'PPTX terunduh (' + all.length + ' slide) ✓';
+    }
+  } catch (err) {
+    console.error(err);
+    btn.textContent = 'Gagal, coba lagi';
+  } finally {
+    viewSel.value = keepView; chanSel.value = keepChan;
+    viewSel.disabled = false; chanSel.disabled = false; btn.disabled = false;
+    applyView();
+    setTimeout(() => { btn.textContent = orig; }, 2500);
+  }
+});
+
 document.getElementById('btn-capture-mode').addEventListener('click', () => {
   document.body.classList.add('capture-mode');
 });

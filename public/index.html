@@ -890,7 +890,7 @@ function yAxisSvg(top, padTop, innerH, width, fmt){
 // ---- Data grafik untuk export native (PPTX), dibaca oleh copy-tools.js / native-chart.js ----
 function qrHex(c, f){ const m = String(c || '').match(/^#([0-9a-f]{6})$/i); return m ? m[1].toUpperCase() : (f || '5D86D4'); }
 function qrReg(id, spec){ (window.QR_CHARTS = window.QR_CHARTS || {})[id] = spec; return id; }
-function qrDayLabel(d){ return DAY_ABBR[d.getDay()] + ' ' + d.getDate(); }
+function qrDayLabel(d){ return DAY_ABBR[d.getDay()] + '\n' + d.getDate(); }
 
 function renderStackedDailyChart(container, series, rowsByDayProduct){
   container.innerHTML = '';

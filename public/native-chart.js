@@ -33,7 +33,7 @@
     return fallback || '5D86D4';
   }
   function num(v) { return (v === null || v === undefined || v === '' || isNaN(v)) ? null : Number(v); }
-  function lab(l) { return Array.isArray(l) ? l.join(' ') : String(l == null ? '' : l); }
+  function lab(l) { return Array.isArray(l) ? l.join('\n') : String(l == null ? '' : l); }
 
   // ---------- Chart.js -> spec ----------
   function fromChartJs(chart, title) {
@@ -70,6 +70,46 @@
     return spec;
   }
 
+  // label "Tue\n1" -> dua level kategori (baris atas = hari, baris bawah = tanggal); level luar yang
+  // sama dengan sebelumnya dikosongkan supaya jadi satu grup (mis. tahun "2026" muncul sekali).
+  function levelsOf(labels) {
+    if (!labels.some(function (l) { return l.indexOf('\n') !== -1; })) return labels;
+    var parts = labels.map(function (l) { return l.split('\n'); });
+    var n = Math.max.apply(null, parts.map(function (p) { return p.length; }));
+    var out = [];
+    for (var k = 0; k < n; k++) {
+      var prev = null;
+      out.push(parts.map(function (p) {
+        var v = p[k] == null ? '' : p[k];
+        if (k > 0 && v === prev) return '';
+        prev = v; return v;
+      }));
+    }
+    return out;
+  }
+  var WEEKDAY = ['mon', 'tue', 'wed', 'thu', 'fri', 'sen', 'sel', 'rab', 'kam', 'jum'];
+  var WEEKEND = ['sat', 'sun', 'sab', 'min'];
+  function fmtAvg(v) { return v.toLocaleString('id-ID', { maximumFractionDigits: 1 }); }
+  // Rata-rata per hari kerja vs weekend, hanya untuk grafik batang yang kategorinya hari (Tue/Sen/...).
+  function weekAvgSeries(spec, bars) {
+    if (!bars.length || spec.pie) return [];
+    var days = spec.labels.map(function (l) { return l.split('\n')[0].trim().toLowerCase().slice(0, 3); });
+    if (!days.length || !days.every(function (d) { return WEEKDAY.indexOf(d) !== -1 || WEEKEND.indexOf(d) !== -1; })) return [];
+    var wd = [], we = [];
+    days.forEach(function (d, i) {
+      var v = spec.stacked
+        ? bars.reduce(function (a, s) { return a + (s.values[i] || 0); }, 0)
+        : bars[0].values[i];
+      if (v === null || v === undefined) return;
+      (WEEKEND.indexOf(d) !== -1 ? we : wd).push(v);
+    });
+    var avg = function (a) { return a.reduce(function (x, y) { return x + y; }, 0) / a.length; };
+    var out = [];
+    if (wd.length) { var a1 = avg(wd); out.push({ name: 'Avg Weekday: ' + fmtAvg(a1), type: 'line', dash: true, labels: false, noMarker: true, color: '2E7D32', values: spec.labels.map(function () { return a1; }) }); }
+    if (we.length) { var a2 = avg(we); out.push({ name: 'Avg Weekend: ' + fmtAvg(a2), type: 'line', dash: true, labels: false, noMarker: true, color: 'C0392B', values: spec.labels.map(function () { return a2; }) }); }
+    return out;
+  }
+
   // ---------- spec -> PPTX ----------
   function build(spec) {
     var pptx = new window.PptxGenJS();
@@ -86,7 +126,8 @@
       valGridLine: { color: 'EEF1F4', size: 0.75 }, catGridLine: { style: 'none' },
       dataLabelFontFace: FONT, dataLabelFontSize: 9, dataLabelColor: '2B3A4A',
       valAxisLabelFormatCode: spec.axisFmt || spec.numFmt || '#,##0',
-      displayBlanksAs: 'gap'
+      displayBlanksAs: 'gap',
+      catAxisMultiLevelLabels: Array.isArray(levelsOf(spec.labels)[0])
     };
 
     if (spec.pie) {
@@ -103,10 +144,11 @@
       return pptx;
     }
 
-    function dataOf(list) { return list.map(function (s) { return { name: s.name, labels: spec.labels, values: s.values }; }); }
+    function dataOf(list) { return list.map(function (s) { return { name: s.name, labels: levelsOf(spec.labels), values: s.values }; }); }
     var bars = spec.series.filter(function (s) { return s.type !== 'line'; });
     var linesP = spec.series.filter(function (s) { return s.type === 'line' && !s.secondary; });
     var linesS = spec.series.filter(function (s) { return s.type === 'line' && s.secondary; });
+    weekAvgSeries(spec, bars).forEach(function (a) { linesP.push(a); });
     var fmt = spec.numFmt || '#,##0';
     var hideZero = fmt + ';-' + fmt + ';;';
     var groups = [];
@@ -126,7 +168,7 @@
       list.forEach(function (s) {
         groups.push({ type: pptx.charts.LINE, data: dataOf([s]), options: Object.assign({
           chartColors: [s.color], lineSize: s.dash ? 1.5 : 2.25, lineDash: s.dash ? ['dash'] : ['solid'],
-          lineDataSymbol: s.dash ? 'none' : 'circle', lineDataSymbolSize: 6, lineSmooth: false,
+          lineDataSymbol: (s.dash || s.noMarker) ? 'none' : 'circle', lineDataSymbolSize: 6, lineSmooth: false,
           showValue: s.labels !== false, dataLabelFormatCode: secondary ? (spec.secFmt || fmt) : fmt, dataLabelPosition: 't',
           dataLabelColor: s.color
         }, secondary ? { secondaryValAxis: true, secondaryCatAxis: true } : {}) });

@@ -338,7 +338,7 @@ function dailyCard(){
     if (i === 0 || x.d.slice(8) === '01') lbl += '<text x="' + (bx + barW / 2) + '" y="' + (H - padB + 41) + '" text-anchor="middle" font-size="9.5" fill="#425066" font-weight="700">' + MON[Number(x.d.slice(5, 7)) - 1] + '</text>';
   });
   qrReg('casn-daily', {
-    title: 'Grafik Interaksi Harian CASN', labels: m.days.map(x => Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
+    title: 'Grafik Interaksi Harian CASN', labels: m.days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
     series: m.order.map(c => ({ name: CH_LABEL[c] || c, type: 'bar', color: qrHex(chColor(c), '7F8A9A'), values: m.days.map(x => x.parts[c] || 0) }))
   });
   html += '<div class="legend" style="margin:0 0 6px;justify-content:space-between"><span style="display:flex;flex-wrap:wrap;gap:8px 18px">' +
@@ -435,7 +435,7 @@ function catTrendChart(){
   });
   const selEl = $('ct-sel'), selTxt = selEl && selEl.selectedOptions && selEl.selectedOptions[0] ? selEl.selectedOptions[0].textContent.replace(/\s+/g, ' ').trim() : '';
   qrReg('casn-cat', {
-    title: 'Grafik Harian per Kategori' + (selTxt ? ' - ' + selTxt : ''), labels: days.map(x => Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), overlap: true, numFmt: '#,##0',
+    title: 'Grafik Harian per Kategori' + (selTxt ? ' - ' + selTxt : ''), labels: days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), overlap: true, numFmt: '#,##0',
     series: [
       { name: 'Total interaksi CASN', type: 'bar', color: 'B8C4D6', values: days.map(x => x.total) },
       { name: 'Kategori terpilih', type: 'bar', color: '2F6FD0', values: days.map(x => x.n) }

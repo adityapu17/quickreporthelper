@@ -1063,7 +1063,7 @@ function computeHandlingTime(rows){
   const over3 = total - under3;
   const under10 = items.filter(r => r.durMin < 10).length;
   const over10 = total - under10;
-  // Sample per klasifikasi: baris dengan durasi median di tiap kelompok (mewakili kelompoknya, hasilnya selalu sama).
+  // Sample per klasifikasi: <3 dan >10 = median kelompok; >3 = median rentang 3-10; <10 = paling dekat 10 dari bawah (hasilnya selalu sama).
   // <3 dan <10 (juga >3 dan >10) saling beririsan, jadi baris yang sudah dipakai klasifikasi sebelumnya
   // dilewati agar keempat sample berbeda (kalau memang masih ada pilihan lain).
   const used = new Set();
@@ -1076,10 +1076,18 @@ function computeHandlingTime(rows){
     used.add(pick);
     return pick;
   };
+  // <10: ambil yang paling mendekati 10 menit dari bawah (rentang 3-10), supaya beda dari sample >3 (median 3-10).
+  const pickNearTop = (group) => {
+    if (!group.length) return null;
+    const sorted = group.slice().sort((a, b) => b.durMin - a.durMin);
+    const pick = sorted.find(r => !used.has(r)) || sorted[0];
+    used.add(pick);
+    return pick;
+  };
   const samples = [
     { label: 'Handling time &lt; 3 Min',  row: pickMedian(items.filter(r => r.durMin < 3)) },
-    { label: 'Handling time &gt; 3 Min',  row: pickMedian(items.filter(r => r.durMin >= 3)) },
-    { label: 'Handling time &lt; 10 Min', row: pickMedian(items.filter(r => r.durMin < 10)) },
+    { label: 'Handling time &gt; 3 Min',  row: pickMedian(items.filter(r => r.durMin >= 3 && r.durMin < 10)) || pickMedian(items.filter(r => r.durMin >= 3)) },
+    { label: 'Handling time &lt; 10 Min', row: pickNearTop(items.filter(r => r.durMin >= 3 && r.durMin < 10)) || pickMedian(items.filter(r => r.durMin < 10)) },
     { label: 'Handling time &gt; 10 Min', row: pickMedian(items.filter(r => r.durMin >= 10)) }
   ];
   return {

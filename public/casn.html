@@ -273,6 +273,10 @@ function mismatchCard(scope){
   return html;
 }
 
+// ---- Data grafik untuk export native (PPTX), dibaca oleh copy-tools.js / native-chart.js ----
+function qrHex(c, f){ const m = String(c || '').match(/^#([0-9a-f]{6})$/i); return m ? m[1].toUpperCase() : (f || '5D86D4'); }
+function qrReg(id, spec){ (window.QR_CHARTS = window.QR_CHARTS || {})[id] = spec; return id; }
+
 // ---------------------------------------------------------------- Grafik interaksi harian
 const DAY_ABBR = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
 let selDay = '';
@@ -333,10 +337,14 @@ function dailyCard(){
            '<text x="' + (bx + barW / 2) + '" y="' + (H - padB + 28) + '" text-anchor="middle" font-size="9.5" fill="' + col + '" font-weight="' + fw + '">' + Number(x.d.slice(8)) + '</text>';
     if (i === 0 || x.d.slice(8) === '01') lbl += '<text x="' + (bx + barW / 2) + '" y="' + (H - padB + 41) + '" text-anchor="middle" font-size="9.5" fill="#425066" font-weight="700">' + MON[Number(x.d.slice(5, 7)) - 1] + '</text>';
   });
+  qrReg('casn-daily', {
+    title: 'Grafik Interaksi Harian CASN', labels: m.days.map(x => Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
+    series: m.order.map(c => ({ name: CH_LABEL[c] || c, type: 'bar', color: qrHex(chColor(c), '7F8A9A'), values: m.days.map(x => x.parts[c] || 0) }))
+  });
   html += '<div class="legend" style="margin:0 0 6px;justify-content:space-between"><span style="display:flex;flex-wrap:wrap;gap:8px 18px">' +
     m.order.map(c => '<span class="lg"><i style="background:' + chColor(c) + '"></i>' + esc(CH_LABEL[c] || c) + '</span>').join('') + '</span>' +
     '<span><b>Rata-rata weekday: ' + nf(Math.round(m.avgWd)) + '</b> &nbsp;|&nbsp; <b>weekend: ' + nf(Math.round(m.avgWe)) + '</b></span></div>' +
-    '<div class="daychart"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per hari">' + g + bars + lbl + '</svg></div>' +
+    '<div class="daychart"><svg data-qr-chart="casn-daily" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per hari">' + g + bars + lbl + '</svg></div>' +
     '<div id="day-drill"></div>' +
     '<div class="note">Tanggal dibaca dalam WIB, dihitung dari 27 Nov 2026. Hari tanpa interaksi tetap ditampilkan. Label tanggal merah = Sabtu/Minggu.</div></div></div>';
   return html;
@@ -425,6 +433,14 @@ function catTrendChart(){
            '<text x="' + cx + '" y="' + (H - padB + 28) + '" text-anchor="middle" font-size="9.5" fill="' + col + '" font-weight="' + fw + '">' + Number(x.d.slice(8)) + '</text>';
     if (i === 0 || x.d.slice(8) === '01') lbl += '<text x="' + cx + '" y="' + (H - padB + 41) + '" text-anchor="middle" font-size="9.5" fill="#425066" font-weight="700">' + MON[Number(x.d.slice(5, 7)) - 1] + '</text>';
   });
+  const selEl = $('ct-sel'), selTxt = selEl && selEl.selectedOptions && selEl.selectedOptions[0] ? selEl.selectedOptions[0].textContent.replace(/\s+/g, ' ').trim() : '';
+  qrReg('casn-cat', {
+    title: 'Grafik Harian per Kategori' + (selTxt ? ' - ' + selTxt : ''), labels: days.map(x => Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), overlap: true, numFmt: '#,##0',
+    series: [
+      { name: 'Total interaksi CASN', type: 'bar', color: 'B8C4D6', values: days.map(x => x.total) },
+      { name: 'Kategori terpilih', type: 'bar', color: '2F6FD0', values: days.map(x => x.n) }
+    ]
+  });
   const dayPcts = active.map(x => x.n / x.total * 100);
   const avgPct = dayPcts.length ? dayPcts.reduce((a, b) => a + b, 0) / dayPcts.length : 0;
   box.innerHTML = '<div class="grid4" style="margin:4px 0 10px">' +
@@ -432,7 +448,7 @@ function catTrendChart(){
     '<div class="mini"><div class="m-label">Rata-rata per hari</div><div class="m-val">' + (active.length ? dec(sumN / active.length, 1) : '—') + '</div><div class="m-note">dari ' + nf(active.length) + ' hari yang ada interaksi CASN</div></div>' +
     '<div class="mini"><div class="m-label">Rata-rata % harian</div><div class="m-val">' + (active.length ? dec(avgPct, 1) + '%' : '—') + '</div><div class="m-note">dari total CASN hari itu</div></div>' +
     '<div class="mini"><div class="m-label">Hari tertinggi</div><div class="m-val">' + (peak && peak.n ? nf(peak.n) : '—') + '</div><div class="m-note">' + (peak && peak.n ? esc(dmy(peak.d)) + ' · ' + pct(peak.n, peak.total) : 'belum ada') + '</div></div></div>' +
-    '<div class="legend" style="margin:0 0 6px"><span class="lg"><i style="background:#b8c4d6"></i>Total interaksi CASN</span><span class="lg"><i style="background:#2f6fd0"></i>Kategori terpilih, di depan (angka + % dari total hari itu)</span></div><div class="daychart"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per kategori per hari">' + g + bars + lbl + '</svg></div>' +
+    '<div class="legend" style="margin:0 0 6px"><span class="lg"><i style="background:#b8c4d6"></i>Total interaksi CASN</span><span class="lg"><i style="background:#2f6fd0"></i>Kategori terpilih, di depan (angka + % dari total hari itu)</span></div><div class="daychart"><svg data-qr-chart=\"casn-cat\" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per kategori per hari">' + g + bars + lbl + '</svg></div>' +
     '<div class="note">Batang abu (belakang) = total interaksi CASN hari itu, batang biru (depan) = kategori terpilih; angka biru = persentase kategori terhadap total CASN hari itu, di bawahnya jumlahnya. Tanggal dibaca dalam WIB, dihitung dari ' + esc(dmy(data.start)) + '. Label tanggal merah = Sabtu/Minggu.</div>';
 }
 

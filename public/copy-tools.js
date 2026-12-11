@@ -1,6 +1,9 @@
 /* Tombol "Copy Grafik" dan "Copy Tabel" otomatis untuk halaman Monthly, Summary,
    Daily, dan Ticketing — buat ditempel ke slide presentasi.
    - Grafik (Chart.js <canvas> atau SVG) disalin sebagai gambar PNG.
+   - Tombol "Grafik Native (PPTX)": unduh 1 slide berisi chart PowerPoint ASLI (bukan gambar,
+     bisa Edit Data, resize tidak pecah). Buka, klik chart, Ctrl+C, lalu Ctrl+V di deck tujuan.
+     Browser tidak bisa menaruh chart native Office langsung ke clipboard, jadi lewat file ini.
    - Tabel disalin sebagai tabel HTML berstyle (masuk PPT/Word/Excel sebagai tabel
      sungguhan) + fallback teks TSV.
    Dipasang lewat shell.js. Idempotent: di-scan ulang tiap DOM berubah, jadi
@@ -85,6 +88,53 @@
       } else {
         download(blob, 'grafik.png'); flash(btn, true, 'Didownload ✓');
       }
+    }).catch(function () { flash(btn, false); });
+  }
+
+  // ---------- grafik native (PPTX) ----------
+  function loadNative() {
+    if (window.QRNative) return Promise.resolve();
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = '/native-chart.js'; s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+  function chartTitle(el) {
+    var n = el.parentElement;
+    while (n && n !== document.body) {
+      var p = n.querySelector(':scope > p, :scope > h2, :scope > h3, :scope > h4');
+      if (p && !p.contains(el)) {
+        var c = p.cloneNode(true);
+        [].forEach.call(c.querySelectorAll('.h-sub,button,small'), function (x) { x.remove(); });
+        var t = c.textContent.replace(/\s+/g, ' ').trim();
+        if (t) return t;
+      }
+      var h = n.querySelector(':scope > .card-head h2, :scope > .card-head h3, :scope > header h2');
+      if (h) { var t2 = h.textContent.replace(/\s+/g, ' ').trim(); if (t2) return t2; }
+      n = n.parentElement;
+    }
+    return 'Grafik';
+  }
+  function nativeSpec(src) {
+    if (src.tagName === 'CANVAS') {
+      var ch = window.Chart && window.Chart.getChart ? window.Chart.getChart(src) : null;
+      if (!ch) return null;
+      var tp = ch.options && ch.options.plugins && ch.options.plugins.title;
+      return window.QRNative.fromChartJs(ch, (tp && tp.display && tp.text) || chartTitle(src));
+    }
+    var id = src.getAttribute && src.getAttribute('data-qr-chart');
+    var spec = id && (window.QR_CHARTS || {})[id];
+    if (!spec) return null;
+    if (!spec.title) spec = Object.assign({}, spec, { title: chartTitle(src) });
+    return spec;
+  }
+  function copyNative(src, btn) {
+    flash(btn, true, 'Membuat PPTX…');
+    loadNative().then(function () {
+      var spec = nativeSpec(src);
+      if (!spec) { flash(btn, false, 'Data grafik tidak ada'); return null; }
+      return window.QRNative.download(spec).then(function () { flash(btn, true, 'PPTX terunduh ✓'); });
     }).catch(function () { flash(btn, false); });
   }
 
@@ -267,7 +317,10 @@
         if (r.width < 120 || r.height < 80) return;
         var host = cv.closest('.chart-wrap,.chart-wrap-sm,.chart-canvas-wrap,.chart-full') || cv.parentElement;
         if (host.querySelectorAll('canvas').length > 1) host = cv; // beberapa canvas satu wadah → per canvas
-        addBar(host, [{ label: 'Copy Grafik', fn: function (btn) { copyChart(cv, btn); } }]);
+        addBar(host, [
+          { label: 'Copy Grafik', fn: function (btn) { copyChart(cv, btn); } },
+          { label: 'Grafik Native (PPTX)', fn: function (btn) { copyNative(cv, btn); } }
+        ]);
       });
 
       // grafik: SVG buatan sendiri (Monthly)
@@ -279,7 +332,9 @@
         var host = sv.parentElement;
         if (!host || seenHosts.indexOf(host) !== -1) return;
         seenHosts.push(host);
-        addBar(host, [{ label: 'Copy Grafik', fn: function (btn) { copyChart(host, btn); } }]);
+        var btns = [{ label: 'Copy Grafik', fn: function (btn) { copyChart(host, btn); } }];
+        if (sv.getAttribute('data-qr-chart')) btns.push({ label: 'Grafik Native (PPTX)', fn: function (btn) { copyNative(sv, btn); } });
+        addBar(host, btns);
       });
 
       // tree (Copy Summary / Copy Full Tree)

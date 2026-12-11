@@ -887,6 +887,11 @@ function yAxisSvg(top, padTop, innerH, width, fmt){
   return g;
 }
 
+// ---- Data grafik untuk export native (PPTX), dibaca oleh copy-tools.js / native-chart.js ----
+function qrHex(c, f){ const m = String(c || '').match(/^#([0-9a-f]{6})$/i); return m ? m[1].toUpperCase() : (f || '5D86D4'); }
+function qrReg(id, spec){ (window.QR_CHARTS = window.QR_CHARTS || {})[id] = spec; return id; }
+function qrDayLabel(d){ return DAY_ABBR[d.getDay()] + ' ' + d.getDate(); }
+
 function renderStackedDailyChart(container, series, rowsByDayProduct){
   container.innerHTML = '';
   if (!series || !series.days.length){
@@ -944,8 +949,15 @@ function renderStackedDailyChart(container, series, rowsByDayProduct){
     labels += `<text x="${x + barW/2}" y="${chartH - padBottom + 30}" text-anchor="middle" font-size="9.5" fill="${labelColor}" font-weight="${isWeekend?700:400}">${d.date.getDate()}</text>`;
   });
 
+  const qid = qrReg((container.id || 'stacked') + '-native', {
+    labels: days.map(d => qrDayLabel(d.date)), stacked: true, numFmt: '#,##0',
+    series: [
+      { name: 'E-Meterai', type: 'bar', color: qrHex(emColor, 'F3B757'), values: days.map(d => d.em) },
+      { name: 'Digital Sign', type: 'bar', color: qrHex(dsColor, '5D86D4'), values: days.map(d => d.ds) }
+    ]
+  });
   const svg = `
-    <svg viewBox="0 0 ${chartW + gap + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
+    <svg data-qr-chart="${qid}" viewBox="0 0 ${chartW + gap + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
       ${yAxisSvg(maxVal, padTop, innerH, chartW + AXIS_PAD_L)}
       <g transform="translate(${AXIS_PAD_L},0)">${bars}${labels}</g>
     </svg>`;
@@ -990,6 +1002,10 @@ function renderDonutChart(container, title, breakdown){
     circles += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${colors[k]}" stroke-width="${strokeW}" stroke-dasharray="${len} ${circumference-len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"></circle>`;
     offset += len;
   });
+  const qid = qrReg((container.id || 'donut') + '-native', {
+    title: 'Breakdown Channel - ' + title, labels: entries.map(k => labels[k]), pie: 'value', doughnut: true, numFmt: '0.00"%"',
+    series: [{ name: title, values: entries.map(k => breakdown[k]), colors: entries.map(k => qrHex(colors[k], '7F8A9A')) }]
+  });
   const legend = entries.map(k => `
     <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; margin-top:4px;">
       <span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${colors[k]};"></span>
@@ -999,7 +1015,7 @@ function renderDonutChart(container, title, breakdown){
   container.innerHTML = `
     <div style="text-align:center;">
       <div style="font-family:var(--heading); font-weight:600; font-size:13px; margin-bottom:8px;">${title}</div>
-      <svg viewBox="0 0 ${size} ${size}" width="150" height="150">${circles}</svg>
+      <svg data-qr-chart="${qid}" viewBox="0 0 ${size} ${size}" width="150" height="150">${circles}</svg>
       <div style="text-align:left; max-width:180px; margin:8px auto 0;">${legend}</div>
     </div>`;
 }
@@ -1168,8 +1184,12 @@ function renderDailyAvgChart(container, series, color, decimals){
     labels += `<text x="${p.x.toFixed(1)}" y="${chartH - padBottom + 30}" text-anchor="middle" font-size="9.5" fill="${labelColor}" font-weight="${isWeekend?700:400}">${p.d.date.getDate()}</text>`;
   });
 
+  const qid = qrReg((container.id || 'dailyavg') + '-native', {
+    labels: days.map(d => qrDayLabel(d.date)), numFmt: dec > 0 ? '0.' + '0'.repeat(dec) : '#,##0',
+    series: [{ name: 'Rata-rata', type: 'line', color: qrHex(lineColor, '0F7A6B'), values: days.map(d => d.avg) }]
+  });
   const svg = `
-    <svg viewBox="0 0 ${chartW + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
+    <svg data-qr-chart="${qid}" viewBox="0 0 ${chartW + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
       ${yAxisSvg(maxVal, padTop, innerH, chartW + AXIS_PAD_L)}
       <g transform="translate(${AXIS_PAD_L},0)">
       <path d="${pathD}" fill="none" stroke="${lineColor}" stroke-width="2"></path>
@@ -1258,8 +1278,12 @@ function renderDailyChart(container, daily, channelLabel, color, rowsByDay){
     labels += `<text x="${x + barW/2}" y="${chartH - padBottom + 30}" text-anchor="middle" font-size="9.5" fill="${labelColor}" font-weight="${isWeekend?700:400}">${d.date.getDate()}</text>`;
   });
 
+  const qid = qrReg((container.id || 'dailybar') + '-native', {
+    labels: days.map(d => qrDayLabel(d.date)), numFmt: '#,##0',
+    series: [{ name: channelLabel || 'Interaksi', type: 'bar', color: qrHex(barColor, '0F7A6B'), values: days.map(d => d.count) }]
+  });
   const svg = `
-    <svg viewBox="0 0 ${chartW + gap + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
+    <svg data-qr-chart="${qid}" viewBox="0 0 ${chartW + gap + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
       ${yAxisSvg(maxVal, padTop, innerH, chartW + AXIS_PAD_L)}
       <g transform="translate(${AXIS_PAD_L},0)">${bars}${labels}</g>
     </svg>`;
@@ -1379,8 +1403,17 @@ SCR: ${d.scr === null ? '-' : d.scr.toFixed(2) + '%'}`;
       `<text x="${p.x.toFixed(1)}" y="${(p.y - 7.5).toFixed(1)}" text-anchor="middle" font-size="9" fill="#1b2430" font-weight="600" pointer-events="none">${txt}</text>`;
   });
   const ty = yScr(VOICE_SCR_TARGET);
+  const qid = qrReg((container.id || 'voice') + '-native', {
+    labels: days.map(d => qrDayLabel(d.date)), numFmt: '#,##0', secMax: 120, secFmt: '0.00"%"', secAxisFmt: '0"%"',
+    series: [
+      { name: 'COF (Call Received)', type: 'bar', color: qrHex(cofColor, '5D86D4'), values: days.map(d => d.offered) },
+      { name: 'Abandon', type: 'bar', color: qrHex(abColor, 'F4A582'), values: days.map(d => d.abandon) },
+      { name: 'SCR', type: 'line', secondary: true, color: '9AA0A8', values: days.map(d => d.scr === null ? null : d.scr) },
+      { name: 'Target SCR ' + VOICE_SCR_TARGET + '%', type: 'line', secondary: true, dash: true, labels: false, color: 'F5B800', values: days.map(() => VOICE_SCR_TARGET) }
+    ]
+  });
   const svg = `
-    <svg viewBox="0 0 ${W} ${chartH}" width="100%" style="display:block; max-width:100%;">
+    <svg data-qr-chart="${qid}" viewBox="0 0 ${W} ${chartH}" width="100%" style="display:block; max-width:100%;">
       ${yAxisSvg(top, padTop, innerH, AXIS_PAD_L + plotW)}
       ${axisR}
       <g transform="translate(${AXIS_PAD_L},0)">

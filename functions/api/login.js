@@ -1,4 +1,4 @@
-import { verifyPassword } from '../_lib/crypto.js';
+import { verifyPassword, hashSessionToken } from '../_lib/crypto.js';
 
 // POST /api/login  body: { email, password }
 // Verifies against the users table (email+password, PBKDF2-hashed) and, on
@@ -93,8 +93,11 @@ export async function onRequestPost(context) {
 
   const token = crypto.randomUUID() + crypto.randomUUID();
   const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
+  // Simpan hash-nya saja; token asli hanya ada di cookie user.
   await env.DB.prepare('INSERT INTO sessions (token, user_email, expires_at) VALUES (?, ?, ?)')
-    .bind(token, user.email, expiresAt).run();
+    .bind(await hashSessionToken(token), user.email, expiresAt).run();
+  // Bersihkan sesi yang sudah kedaluwarsa.
+  await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(new Date().toISOString()).run().catch(() => {});
 
   const headers = new Headers({ 'Content-Type': 'application/json' });
   headers.append('Set-Cookie', `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_HOURS * 3600}`);

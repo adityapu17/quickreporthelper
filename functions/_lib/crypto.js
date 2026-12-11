@@ -28,3 +28,19 @@ export async function verifyPassword(password, saltHex, expectedHashHex) {
   for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ expectedHashHex.charCodeAt(i);
   return diff === 0;
 }
+
+// Token sesi tidak disimpan polos di database, hanya hash SHA-256-nya (prefix "h1:").
+// Cookie di browser tetap berisi token asli. SESSION_LEGACY_PLAINTEXT: sesi lama (token polos)
+// masih diterima sementara supaya user yang sedang login tidak terlempar; hapus fallback ini
+// setelah semua sesi lama kedaluwarsa (maks 12 jam setelah deploy).
+export const SESSION_LEGACY_PLAINTEXT = true;
+export async function hashSessionToken(token) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(token)));
+  return 'h1:' + bytesToHex(new Uint8Array(buf));
+}
+// Nilai `token` yang mungkin tersimpan untuk cookie ini: [hash, (token polos untuk sesi lama)]
+export async function sessionLookupKeys(token) {
+  const keys = [await hashSessionToken(token)];
+  if (SESSION_LEGACY_PLAINTEXT) keys.push(String(token));
+  return keys;
+}

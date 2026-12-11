@@ -7,6 +7,7 @@
 // file only covers static assets).
 
 import { ensureRoleColumn, normRole } from './_lib/roles.js';
+import { sessionLookupKeys } from './_lib/crypto.js';
 import { verifyFirebaseToken, checkHadesAccess, hadesOrigins } from './_lib/hades-auth.js';
 
 // Security headers applied to every response.
@@ -31,10 +32,11 @@ async function getSession(request, env) {
   const match = cookie.match(/session=([^;]+)/);
   if (!match) return null;
   await ensureRoleColumn(env);
+  const keys = await sessionLookupKeys(match[1]);
   const row = await env.DB.prepare(
     'SELECT s.user_email AS email, s.expires_at AS expires_at, u.role AS role ' +
-    'FROM sessions s LEFT JOIN users u ON u.email = s.user_email WHERE s.token = ?'
-  ).bind(match[1]).first();
+    'FROM sessions s LEFT JOIN users u ON u.email = s.user_email WHERE s.token IN (' + keys.map(() => '?').join(',') + ')'
+  ).bind(...keys).first();
   if (!row) return null;
   if (!(new Date(row.expires_at) > new Date())) return null;
   // User yang sudah dihapus (role null) diperlakukan view-only.

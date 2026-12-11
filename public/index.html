@@ -558,8 +558,8 @@ function parseTicketFile(buf, forced){
       dateEnd: idx.date_end !== -1 ? toDateSafe(row[idx.date_end]) : null,
       detailSubCategory: idx.detailSubCategory !== -1 ? (row[idx.detailSubCategory] || '') : '',
       subCategoryRaw: (row[idx.subCategory] || '').toString().trim(),
-      phone: idx.customer_hp !== -1 ? (row[idx.customer_hp] || '') : '',
-      customerEmail: idx.customer_email !== -1 ? (row[idx.customer_email] || '').toString().trim() : '',
+      phone: idx.customer_hp !== -1 ? cleanContactCell(row[idx.customer_hp]) : '',
+      customerEmail: idx.customer_email !== -1 ? cleanContactCell(row[idx.customer_email]) : '',
       mainCategory: idx.mainCategory !== -1 ? (row[idx.mainCategory] || '').toString().trim() : '',
       customerCategory: idx.customer_category !== -1 ? (row[idx.customer_category] || '').toString().trim() : '',
       company: idx.company !== -1 ? (row[idx.company] || '').toString().trim() : '',
@@ -2517,6 +2517,11 @@ function popFmtDur(min){
   if (min < 1) return Math.round(min * 60) + ' dtk';
   if (min >= 60) return Math.floor(min / 60) + ' j ' + Math.round(min % 60) + ' mnt';
   return min.toFixed(2) + ' mnt';
+}
+// Sel kontak berisi placeholder kosong (mis. "-", "-'", "'") dianggap kosong supaya tidak tampil sebagai data.
+function cleanContactCell(v){
+  const t = (v == null ? '' : v).toString().trim();
+  return /^[\s\-\u2013\u2014'\u2018\u2019`"]*$/.test(t) ? '' : t;
 }
 function popEsc(v){
   return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');

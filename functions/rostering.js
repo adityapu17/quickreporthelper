@@ -646,6 +646,7 @@ function computeAgentStats(agentIdx) {
 }
 
 // Render per-agent stat strip below the calendar table
+function escH(v) { return String(v == null ? '' : v).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;').split("'").join('&#39;'); }
 function renderCalendarStats() {
   const statsContainer = document.getElementById('calendarStats') || (() => {
     const el = document.createElement('div');
@@ -662,7 +663,7 @@ function renderCalendarStats() {
   ordered.forEach(idx => {
     const stats = computeAgentStats(idx);
     const name = currentCalendarAgents[idx] || ('Agent ' + idx);
-    html += '<tr><td>' + name + '</td><td>' + stats.NS + '</td><td>' + stats.LS + '</td><td>' + stats.OFF + '</td><td>' + stats.CT + '</td><td>' + stats.TOTAL_HL + '</td><td>' + stats.TOTAL_HK + '</td></tr>';
+    html += '<tr><td>' + escH(name) + '</td><td>' + stats.NS + '</td><td>' + stats.LS + '</td><td>' + stats.OFF + '</td><td>' + stats.CT + '</td><td>' + stats.TOTAL_HL + '</td><td>' + stats.TOTAL_HK + '</td></tr>';
   });
   let sNS=0,sLS=0,sOFF=0,sCT=0;
   ordered.forEach(idx => { const st=computeAgentStats(idx); sNS+=st.NS; sLS+=st.LS; sOFF+=st.OFF; sCT+=st.CT; });
@@ -1270,12 +1271,12 @@ async function loadManageList() {
       const shiftTxt = (r.shift_count != null) ? (r.shift_count + ' shift terisi') : '';
       return '<div class="saved-roster">' +
         '<div class="saved-roster-info">' +
-          '<span class="saved-roster-title">' + MONTHS[r.bulan] + ' ' + r.tahun + '</span>' +
-          '<span class="saved-roster-meta">' + r.jumlah_karyawan + ' karyawan' + (shiftTxt ? ' &bull; ' + shiftTxt : '') + '<br>Dibuat: ' + tglStr + '</span>' +
+          '<span class="saved-roster-title">' + escH(MONTHS[r.bulan]) + ' ' + escH(r.tahun) + '</span>' +
+          '<span class="saved-roster-meta">' + escH(r.jumlah_karyawan) + ' karyawan' + (shiftTxt ? ' &bull; ' + shiftTxt : '') + '<br>Dibuat: ' + tglStr + '</span>' +
         '</div>' +
         '<div class="saved-roster-actions">' +
-          '<button class="btn-primary edit-roster" data-id="' + r.id + '">Buka</button>' +
-          '<button class="btn-ghost btn-sm delete-roster" data-id="' + r.id + '" style="color:var(--red);">Hapus</button>' +
+          '<button class="btn-primary edit-roster" data-id="' + escH(r.id) + '">Buka</button>' +
+          '<button class="btn-ghost btn-sm delete-roster" data-id="' + escH(r.id) + '" style="color:var(--red);">Hapus</button>' +
         '</div>' +
       '</div>';
     }).join('');

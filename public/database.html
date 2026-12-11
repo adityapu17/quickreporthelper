@@ -90,6 +90,7 @@
   </div>
 </div>
 <script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 document.getElementById('btn-bot').addEventListener('click', (e) => {
   e.stopPropagation();
   document.getElementById('bot-bubble').classList.toggle('show');
@@ -113,10 +114,10 @@ async function loadPeriods(){
     }
     body.innerHTML = periods.map(p => `
       <tr>
-        <td>${p.label || (p.month + '/' + p.year)}</td>
+        <td>${esc(p.label || (p.month + '/' + p.year))}</td>
         <td class="num">${p.row_count}</td>
         <td>${new Date(p.uploaded_at + 'Z').toLocaleString('id-ID')}</td>
-        <td><button class="del-btn" data-year="${p.year}" data-month="${p.month}" data-label="${(p.label||'').replace(/"/g,'&quot;')}">Hapus</button></td>
+        <td><button class="del-btn" data-year="${p.year}" data-month="${p.month}" data-label="${esc(p.label||'')}">Hapus</button></td>
       </tr>`).join('');
     body.querySelectorAll('.del-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -134,7 +135,7 @@ async function loadPeriods(){
       });
     });
   } catch (err) {
-    body.innerHTML = `<tr><td colspan="4" class="status">Gagal memuat: ${err.message}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="4" class="status">Gagal memuat: ${esc(err.message)}</td></tr>`;
   }
 }
 document.getElementById('btn-logout').addEventListener('click', async () => {

@@ -213,6 +213,7 @@
 </div>
 
 <script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 document.getElementById('btn-bot').addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('bot-bubble').classList.toggle('show'); });
 document.addEventListener('click', (e) => { const b = document.getElementById('bot-bubble'); if (b.classList.contains('show') && !e.target.closest('.bot-helper')) b.classList.remove('show'); });
 document.getElementById('btn-logout').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/login'; });
@@ -295,7 +296,7 @@ document.getElementById('btnGenerate').addEventListener('click', async () => {
     const missingAll = [...missing.ticket, ...missing.voice, ...missing.detail];
     if (missingAll.length) {
       status.textContent = '';
-      errBox.innerHTML = 'Kolom berikut tidak ditemukan di file yang diupload: <b>' + missingAll.join(', ') +
+      errBox.innerHTML = 'Kolom berikut tidak ditemukan di file yang diupload: <b>' + esc(missingAll.join(', ')) +
         '</b>. Cek nama kolom di file raw-nya, atau sesuaikan di halaman <a href="/config" style="color:inherit;text-decoration:underline;">Konfigurasi Kolom</a>.';
       errBox.style.display = 'block';
       btn.disabled = false; btn.classList.remove('loading');

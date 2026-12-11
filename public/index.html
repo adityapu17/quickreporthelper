@@ -980,7 +980,7 @@ function renderStackedDailyChart(container, series, rowsByDayProduct){
         if (!top.length){ dd.innerHTML = `<b>${dateKey} - ${product}</b>: tidak ada data kategori.`; fadeInEl(dd); return; }
         dd.innerHTML = `<div style="font-weight:700; color:var(--ink); margin-bottom:6px;">Top Kategori - ${dateKey} · ${product} (${fmtInt(rows.length)} interaksi)</div>` +
           '<table style="width:100%; max-width:520px;"><tbody>' +
-          top.map((c,i) => `<tr><td style="padding:3px 8px 3px 0; font-family:var(--sans);">${i+1}. ${c.label}</td><td class="num" style="padding:3px 0; font-family:var(--mono); text-align:right;">${fmtInt(c.count)}</td></tr>`).join('') +
+          top.map((c,i) => `<tr><td style="padding:3px 8px 3px 0; font-family:var(--sans);">${i+1}. ${popEsc(c.label)}</td><td class="num" style="padding:3px 0; font-family:var(--mono); text-align:right;">${fmtInt(c.count)}</td></tr>`).join('') +
           '</tbody></table>';
         fadeInEl(dd);
       });
@@ -1316,7 +1316,7 @@ function attachDailyDrill(container, rowsByDay){
       }
       dd.innerHTML = `<div style="font-weight:700; color:var(--ink); margin-bottom:6px;">Top Kategori - ${key} (${fmtInt(rows.length)} interaksi)</div>` +
         '<table style="width:100%; max-width:520px;"><tbody>' +
-        top.map((c,i) => `<tr><td style="padding:3px 8px 3px 0; font-family:var(--sans);">${i+1}. ${c.label}</td><td class="num" style="padding:3px 0; font-family:var(--mono); text-align:right;">${fmtInt(c.count)}</td></tr>`).join('') +
+        top.map((c,i) => `<tr><td style="padding:3px 8px 3px 0; font-family:var(--sans);">${i+1}. ${popEsc(c.label)}</td><td class="num" style="padding:3px 0; font-family:var(--mono); text-align:right;">${fmtInt(c.count)}</td></tr>`).join('') +
         '</tbody></table>';
       fadeInEl(dd);
     });
@@ -1723,7 +1723,7 @@ function render(){
       const g = growthCell(c.count, c.prevCount);
       return `
         <tr>
-          <td class="label" style="font-weight:400;">${c.label}</td>
+          <td class="label" style="font-weight:400;">${popEsc(c.label)}</td>
           <td class="num">${c.prevCount !== null ? fmtNum(c.prevCount,0) : '-'}</td>
           <td class="num">${fmtNum(c.count,0)}</td>
           <td class="num ${g.cls}">${g.text}</td>
@@ -1783,7 +1783,7 @@ function render(){
       const fmtDateShort = d => d.getDate() + '-' + MONTH_ABBR[d.getMonth()];
       const fmtTimeShort = d => String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
       const rowHtml = (smp) => smp.row
-        ? `<tr><td class="label">${smp.label}</td><td>${fmtDateShort(smp.row.dateStart)}</td><td>${fmtTimeShort(smp.row.dateStart)}</td><td>${smp.row.detail || '-'}</td><td class="num">${smp.row.durMin.toFixed(2)}</td><td>${smp.row.pic || '-'}</td></tr>`
+        ? `<tr><td class="label">${smp.label}</td><td>${fmtDateShort(smp.row.dateStart)}</td><td>${fmtTimeShort(smp.row.dateStart)}</td><td>${popEsc(smp.row.detail || '-')}</td><td class="num">${smp.row.durMin.toFixed(2)}</td><td>${popEsc(smp.row.pic || '-')}</td></tr>`
         : `<tr><td class="label">${smp.label}</td><td colspan="5" style="color:var(--slate-soft);">Tidak ada interaksi pada klasifikasi ini.</td></tr>`;
       htSampleBody.innerHTML = ht.samples.map(rowHtml).join('');
     } else {
@@ -2333,7 +2333,7 @@ async function refreshPeriodsList(autoCompare){
       selB.innerHTML = selA.innerHTML;
       return;
     }
-    const optHtml = periods.map(p => `<option value="${p.year}-${p.month}">${p.label} (${p.row_count} baris)</option>`).join('');
+    const optHtml = periods.map(p => `<option value="${popEsc(p.year)}-${popEsc(p.month)}">${popEsc(p.label)} (${popEsc(p.row_count)} baris)</option>`).join('');
     // Kotak 1 = pembanding (bulan lebih lama), kotak 2 = bulan utama. Default: bulan sebelum bulan terakhir di DB
     // vs bulan terakhir di DB (mis. Agustus vs September). Keduanya tetap bisa diubah user.
     selA.innerHTML = '<option value="none">- tanpa pembanding -</option>' + optHtml;
@@ -2468,7 +2468,7 @@ function refreshFilterValueOptions(){
     document.getElementById('filter-result-note').textContent = '';
     return;
   }
-  valSel.innerHTML = values.map(v => `<option value="${v}">${type === 'channel' ? (CHANNEL_LABEL[v]||v) : v}</option>`).join('');
+  valSel.innerHTML = values.map(v => `<option value="${popEsc(v)}">${popEsc(type === 'channel' ? (CHANNEL_LABEL[v]||v) : v)}</option>`).join('');
   if (values.indexOf(prevVal) !== -1) valSel.value = prevVal; // pertahankan produk/company yang dipilih kalau masih ada
   renderFilterResult();
 }
@@ -2490,7 +2490,7 @@ function renderFilterResult(){
   const top = topCategoriesFor(scoped, 10);
   note.textContent = scope.label + ': ' + fmtInt(scoped.length) + ' interaksi sesuai filter' + (scope.chan ? ' (dari ' + fmtInt(rows.length) + ' interaksi channel ini).' : '.');
   if (!top.length){ body.innerHTML = '<tr><td colspan="3" class="label">Tidak ada data.</td></tr>'; return; }
-  body.innerHTML = top.map((c,i) => `<tr><td class="label">${i+1}</td><td>${c.label}</td><td class="num">${fmtInt(c.count)}</td></tr>`).join('');
+  body.innerHTML = top.map((c,i) => `<tr><td class="label">${i+1}</td><td>${popEsc(c.label)}</td><td class="num">${fmtInt(c.count)}</td></tr>`).join('');
   fadeInEl(body);
 }
 document.getElementById('filter-type-select').addEventListener('change', refreshFilterValueOptions);
@@ -2511,7 +2511,7 @@ function popFmtDur(min){
   return min.toFixed(2) + ' mnt';
 }
 function popEsc(v){
-  return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 // Email -> customer email; Voice/WhatsApp -> nomor HP (fallback ke yang tersedia).
 function popContact(r, chan){

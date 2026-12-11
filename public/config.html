@@ -92,6 +92,7 @@
   </div>
 </div>
 <script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const FIELD_DEFAULTS = {
   ticket_id: 'ticket_id',
   ticket_channel_name: 'channel_name',
@@ -224,7 +225,7 @@ function render(){
       ${g.keys.map(k => `
         <div class="field-row">
           <div class="field-label">${FIELD_LABELS[k]}<span class="key">${k}</span></div>
-          <input type="text" data-key="${k}" value="${currentConfig[k] || ''}" placeholder="${FIELD_DEFAULTS[k] || '(auto-detect)'}">
+          <input type="text" data-key="${k}" value="${esc(currentConfig[k] || '')}" placeholder="${esc(FIELD_DEFAULTS[k] || '(auto-detect)')}">
         </div>
       `).join('')}
     </div>

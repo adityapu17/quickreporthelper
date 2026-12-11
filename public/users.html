@@ -118,6 +118,7 @@
   </div>
 </div>
 <script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 document.getElementById('btn-bot').addEventListener('click', (e) => {
   e.stopPropagation();
   document.getElementById('bot-bubble').classList.toggle('show');
@@ -138,10 +139,10 @@ async function loadUsers(){
     if (!users.length){ body.innerHTML = '<tr><td colspan="4" class="status">Belum ada user.</td></tr>'; return; }
     body.innerHTML = users.map(u => `
       <tr>
-        <td>${u.email}</td>
+        <td>${esc(u.email)}</td>
         <td><span class="role-badge ${u.role === 'user' ? 'r-user' : 'r-admin'}">${u.role === 'user' ? 'User' : 'Admin'}</span></td>
         <td>${new Date(u.created_at + 'Z').toLocaleString('id-ID')}</td>
-        <td><button class="del-btn" data-id="${u.id}" data-email="${u.email}">Hapus</button></td>
+        <td><button class="del-btn" data-id="${u.id}" data-email="${esc(u.email)}">Hapus</button></td>
       </tr>`).join('');
     body.querySelectorAll('.del-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -160,7 +161,7 @@ async function loadUsers(){
       });
     });
   } catch (err) {
-    body.innerHTML = `<tr><td colspan="4" class="status">Gagal memuat: ${err.message}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="4" class="status">Gagal memuat: ${esc(err.message)}</td></tr>`;
   }
 }
 document.getElementById('add-form').addEventListener('submit', async (e) => {

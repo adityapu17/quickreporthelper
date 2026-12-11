@@ -244,6 +244,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 document.getElementById('btn-bot').addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('bot-bubble').classList.toggle('show'); });
 document.addEventListener('click', (e) => { const b = document.getElementById('bot-bubble'); if (b.classList.contains('show') && !e.target.closest('.bot-helper')) b.classList.remove('show'); });
 document.getElementById('btn-logout').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/login'; });
@@ -304,7 +305,7 @@ async function refreshDbPeriods(){
     const res = await fetch('/api/periods');
     const periods = res.ok ? await res.json() : [];
     if (!periods.length){ sel.innerHTML = '<option>Belum ada data tersimpan</option>'; return; }
-    sel.innerHTML = periods.map(p => `<option value="${p.year}-${p.month}">${p.label} (${p.row_count} baris)</option>`).join('');
+    sel.innerHTML = periods.map(p => `<option value="${esc(p.year)}-${esc(p.month)}">${esc(p.label)} (${esc(p.row_count)} baris)</option>`).join('');
   } catch (e) { sel.innerHTML = '<option>Gagal memuat daftar periode</option>'; }
 }
 refreshDbPeriods();
@@ -390,7 +391,7 @@ function renderAgentList(){
 function paintAgentPills(agents){
   const row = document.getElementById('agentPillRow');
   if (!agents.length){ row.innerHTML = '<span style="color:var(--slate-soft); font-size:13px;">Tidak ditemukan.</span>'; return; }
-  row.innerHTML = agents.map(a => `<button class="pill ${a === selectedAgent ? 'active' : ''}" data-agent="${a.replace(/"/g,'&quot;')}">${a}</button>`).join('');
+  row.innerHTML = agents.map(a => `<button class="pill ${a === selectedAgent ? 'active' : ''}" data-agent="${esc(a)}">${esc(a)}</button>`).join('');
   row.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => pickAgent(btn.dataset.agent)));
 }
 document.getElementById('agentQuery').addEventListener('input', (e) => {
@@ -410,10 +411,10 @@ function pickAgent(agent){
 
 function renderChannelList(){
   const channels = [...new Set(rawRows.filter(r => r.agent === selectedAgent).map(r => r.channel).filter(Boolean))].sort((a,b) => a.localeCompare(b));
-  document.getElementById('channelNote').innerHTML = 'Channel yang tersedia untuk <b style="color:var(--ink);">' + selectedAgent + '</b>.';
+  document.getElementById('channelNote').innerHTML = 'Channel yang tersedia untuk <b style="color:var(--ink);">' + esc(selectedAgent) + '</b>.';
   const row = document.getElementById('channelPillRow');
   if (!channels.length){ row.innerHTML = '<span style="color:var(--slate-soft); font-size:13px;">Tidak ada channel untuk agent ini.</span>'; return; }
-  row.innerHTML = channels.map(c => `<button class="pill ${c === selectedChannel ? 'active' : ''}" data-channel="${c.replace(/"/g,'&quot;')}">${c}</button>`).join('');
+  row.innerHTML = channels.map(c => `<button class="pill ${c === selectedChannel ? 'active' : ''}" data-channel="${esc(c)}">${esc(c)}</button>`).join('');
   row.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => pickChannel(btn.dataset.channel)));
 }
 
@@ -460,9 +461,9 @@ function renderResult(){
     emptyNote.style.display = 'none';
     tbody.innerHTML = samples.map(r => `
       <tr>
-        <td>${caseLabel(r)}</td>
-        <td class="mono">${r.customer_email || ''}</td>
-        <td class="mono">${r.customer_hp || ''}</td>
+        <td>${esc(caseLabel(r))}</td>
+        <td class="mono">${esc(r.customer_email)}</td>
+        <td class="mono">${esc(r.customer_hp)}</td>
         <td class="mono">${QcLib.formatDate(r.date)}</td>
         <td class="mono">${QcLib.formatHour(r.date)}</td>
       </tr>`).join('');

@@ -562,14 +562,14 @@ function renderTableChannel(){
   tbody.innerHTML = rows.map(r => `
     <tr>
       <td style="font-family:var(--sans);font-weight:600;">${MONTHS[r.bulan]} ${r.tahun}</td>
-      <td><span class="chip ${CH_CLASS[r.channel]}">${r.channel}</span></td>
+      <td><span class="chip ${insEsc(CH_CLASS[r.channel])}">${insEsc(r.channel)}</span></td>
       <td>${fmtNum(r.totalInteraksi)}</td>
       <td>${r.responseTime != null ? fmtNum(r.responseTime,2) : '—'}</td>
       <td>${r.aht != null ? fmtNum(r.aht,2) : '—'}</td>
       <td>${r.scr != null ? fmtNum(r.scr,2) : '—'}</td>
       <td><div class="row-actions">
-        <button class="icon-btn" onclick="window.__editChannelRec('${r.id}')">Edit</button>
-        <button class="icon-btn danger" onclick="window.__deleteChannelRec('${r.id}')">Hapus</button>
+        <button class="icon-btn" onclick="window.__editChannelRec('${insEsc(r.id)}')">Edit</button>
+        <button class="icon-btn danger" onclick="window.__deleteChannelRec('${insEsc(r.id)}')">Hapus</button>
       </div></td>
     </tr>`).join('');
 }
@@ -583,11 +583,11 @@ function renderTableProduk(){
   tbody.innerHTML = rows.map(r => `
     <tr>
       <td style="font-family:var(--sans);font-weight:600;">${MONTHS[r.bulan]} ${r.tahun}</td>
-      <td><span class="chip ${PR_CLASS[r.produk]}">${r.produk}</span></td>
+      <td><span class="chip ${insEsc(PR_CLASS[r.produk])}">${insEsc(r.produk)}</span></td>
       <td>${fmtNum(r.totalInteraksi)}</td>
       <td><div class="row-actions">
-        <button class="icon-btn" onclick="window.__editProdukRec('${r.id}')">Edit</button>
-        <button class="icon-btn danger" onclick="window.__deleteProdukRec('${r.id}')">Hapus</button>
+        <button class="icon-btn" onclick="window.__editProdukRec('${insEsc(r.id)}')">Edit</button>
+        <button class="icon-btn danger" onclick="window.__deleteProdukRec('${insEsc(r.id)}')">Hapus</button>
       </div></td>
     </tr>`).join('');
 }

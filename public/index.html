@@ -154,6 +154,7 @@
 <body data-section="monthly">
 <script>if (new URLSearchParams(location.search).get('mode') === 'weekly') { document.body.setAttribute('data-section', 'weekly'); document.title = 'Weekly Report Interaction - Intan'; document.documentElement.classList.add('weekly-mode'); }</script>
 <script src="/shell.js"></script>
+<script src="/insight-lib.js"></script>
 <button class="exit-capture" id="btn-exit-capture">✕ Keluar Mode Capture</button>
 
 <header>
@@ -291,6 +292,10 @@
     <div class="card wide">
       <h2>Interaksi Harian <span id="daily-channel-label"></span></h2>
       <div id="daily-chart-container"></div>
+    </div>
+    <div class="card wide" id="insight-card">
+      <h2>Insight Lonjakan Interaksi <span id="insight-channel-label"></span></h2>
+      <div id="insight-container"></div>
     </div>
     <div class="card wide" id="secondary-chart-card">
       <h2 id="secondary-chart-title"></h2>
@@ -1252,6 +1257,29 @@ function computeDailyStats(rows){
   };
 }
 
+// ---- Insight lonjakan interaksi (per channel yang sedang aktif; di Weekly ikut cutoff tanggal) ----
+function renderInsight(chan, label, rowsByDay){
+  const el = document.getElementById('insight-container');
+  if (!el || typeof QRInsight === 'undefined') return;
+  document.getElementById('insight-channel-label').textContent = label;
+  const days = Object.keys(rowsByDay || {}).sort().map(d => {
+    const cats = {}, company = {}, mainCat = {};
+    rowsByDay[d].forEach(r => {
+      const main = r.mainCategory || '-';
+      const k = main + ' - ' + (r.subCategoryRaw || '-') + ' - ' + (r.detailSubCategory || '-');
+      cats[k] = (cats[k] || 0) + 1;
+      const c = (r.company || '').toString().trim() || '-';
+      company[c] = (company[c] || 0) + 1;
+      mainCat[main] = (mainCat[main] || 0) + 1;
+    });
+    return { d, total: rowsByDay[d].length, cats, dims: { company, mainCat } };
+  });
+  el._qiDay = (el._qiChan === chan) ? el._qiDay : null;
+  el._qiChan = chan;
+  QRInsight.mount(el, QRInsight.build(days, { dims: INSIGHT_DIMS }), { unit: 'interaksi', dims: INSIGHT_DIMS });
+}
+const INSIGHT_DIMS = [{ key: 'mainCat', title: 'Tipe (Main Category)' }, { key: 'company', title: 'Perusahaan' }];
+
 function renderDailyChart(container, daily, channelLabel, color, rowsByDay){
   container.innerHTML = '';
   if (!daily || !daily.days.length){
@@ -1751,6 +1779,7 @@ function render(){
   const voiceDaily = chan === 'voice' ? computeVoiceDaily(curr.voice, curr.ticket.periodYear, curr.ticket.periodMonth) : null;
   if (voiceDaily) renderVoiceDailyChart(dailyContainer, voiceDaily, CHANNEL_COLOR[chan], rowsByDay);
   else renderDailyChart(dailyContainer, daily, label, CHANNEL_COLOR[chan], rowsByDay);
+  renderInsight(chan, label, rowsByDay);
 
   // Secondary chart (AHT for Voice / Response Time for Email & WhatsApp Business),
   // and Handling Time module (Email & WhatsApp Business only).

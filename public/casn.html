@@ -112,6 +112,7 @@
 </head>
 <body data-section="casn">
 <script src="/shell.js"></script>
+<script src="/insight-lib.js"></script>
 <header>
   <div>
     <h1>CASN</h1>
@@ -190,6 +191,7 @@ function render(){
   $('tab-tix').innerHTML = renderTiket();
   renderTops();
   catTrendChart();
+  insightMount();
   if (sla.res) slaRender(); else slaLoad();
 }
 
@@ -360,6 +362,23 @@ function dayDrill(day){
     (cats.length ? '<table><tbody>' + cats.map((c, i) => '<tr><td>' + (i + 1) + '.</td><td>' + esc(c.cat) + '</td><td class="num">' + nf(c.n) + '</td><td class="num">' + pct(c.n, total) + '</td></tr>').join('') + '</tbody></table>' : '<span>Tidak ada interaksi CASN pada hari ini.</span>') + '</div>';
 }
 
+
+// ---------------------------------------------------------------- Insight lonjakan interaksi CASN
+function insightCard(){
+  return '<div class="card" id="ins-card"><h2>Insight Lonjakan Interaksi CASN <span class="h-sub">kenapa total naik di tanggal tertentu, kategori & channel mana yang mendorong</span></h2><div id="ins-body"></div></div>';
+}
+function insightMount(keepDay){
+  const el = $('ins-body'); if (!el || typeof QRInsight === 'undefined') return;
+  const m = dailyModel(); if (!m){ el.innerHTML = '<div class="empty">Belum ada interaksi CASN.</div>'; return; }
+  const catsBy = {};
+  (data.interactions.catByDay || []).forEach(r => { (catsBy[r.d] ||= {})[r.cat] = (catsBy[r.d][r.cat] || 0) + r.n; });
+  const days = m.days.map(x => {
+    const chan = {}; Object.keys(x.parts).forEach(c => { if (x.parts[c]) chan[CH_LABEL[c] || c] = x.parts[c]; });
+    return { d: x.d, total: x.total, cats: catsBy[x.d] || {}, dims: { channel: chan } };
+  });
+  if (keepDay) el._qiDay = keepDay;
+  QRInsight.mount(el, QRInsight.build(days, { dims: [{ key: 'channel', title: 'Channel' }] }), { unit: 'interaksi CASN', dims: [{ key: 'channel', title: 'Channel' }] });
+}
 
 // ---------------------------------------------------------------- Grafik harian per kategori
 let ctCat = '', ctKw = '';
@@ -543,6 +562,7 @@ function renderInteraksi(){
       '</div><div class="t-note">' + pct(I.byChannel[k], total) + ' dari total</div></div>').join('') + '</div>';
 
   html += dailyCard();
+  html += insightCard();
   html += catTrendCard();
 
   // voice answered / abandon
@@ -669,7 +689,7 @@ document.addEventListener('click', (e) => {
   const bar = e.target.closest('[data-day]');
   if (bar){
     selDay = selDay === bar.dataset.day ? '' : bar.dataset.day;
-    const keep = window.scrollY; $('tab-int').innerHTML = renderInteraksi(); renderTops(); catTrendChart(); slaRender(); dayDrill(selDay); window.scrollTo(0, keep);
+    const keep = window.scrollY; const keepIns = ($('ins-body') || {})._qiDay; $('tab-int').innerHTML = renderInteraksi(); renderTops(); catTrendChart(); insightMount(keepIns); slaRender(); dayDrill(selDay); window.scrollTo(0, keep);
     return;
   }
   const tb = e.target.closest('.tab');

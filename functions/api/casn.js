@@ -79,7 +79,7 @@ async function handleGet(context) {
     const base = {
       start: CASN_START, end: null, periods: periods.length,
       interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [], daily: [] },
-      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [] },
+      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], list: [] },
       responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
       voice: { offered: 0, answered: 0, abandoned: 0, scr: null, ahtSec: null },
       mismatch: { interactions: 0, tickets: 0, byCategory: [], byAgent: [], agentColumn: null, rows: [], rowsShown: 0 },
@@ -174,6 +174,7 @@ async function handleGet(context) {
     const dailyMap = new Map(); // 'YYYY-MM-DD\u0001channel' -> jumlah interaksi
     const intCat = new Map(), tixCat = new Map();
     const buckets = base.tickets.buckets;
+    const tixList = []; // detail per tiket CASN (untuk popup detail di kartu tab Tiket)
     let tixTotal = 0, excluded = 0, maxDay = null;
 
     for (const { t, raw, day } of parsed) {
@@ -208,13 +209,30 @@ async function handleGet(context) {
       if (cols.ticket_status && statusTxt) done = statusTxt.includes('closed') || statusTxt === 'close' || statusTxt.includes('resolve');
       else done = !!(cloTs || resTs);
 
+      const rawOpen = rawOf('ticket_date_open') ?? t.date_open;
+      const item = {
+        rowId: t.id, id: clean(rawOf('ticket_id')) || String(t.id), day, channel: clean(t.channel).toLowerCase() || 'lainnya',
+        company: clean(t.company), cat: catLabel(t), subject: clean(rawOf('ticket_subject')),
+        status: clean(rawOf('ticket_status')), openTs, dateMode: dateMode(rawOpen),
+        bucket: 'outstanding', hours: null, endTs: null, endSource: null, reason: null, editable: false
+      };
+      tixList.push(item);
       if (!done) { buckets.outstanding++; continue; }
       const endTs = resTs ?? cloTs ?? lastTs;
       const hours = (openTs !== null && endTs !== null) ? (endTs - openTs) / 3600000 : null;
-      if (hours === null || hours < 0) buckets.unknown++;
-      else if (hours < 24) buckets.lt24++;
-      else if (hours <= 72) buckets.d1to3++;
-      else buckets.gt3++;
+      item.endTs = endTs;
+      item.endSource = resTs !== null ? 'date resolved' : cloTs !== null ? 'date closed' : lastTs !== null ? 'date last update' : null;
+      item.hours = hours === null ? null : r1(hours);
+      if (hours === null || hours < 0) {
+        buckets.unknown++; item.bucket = 'unknown';
+        if (openTs === null) item.reason = 'Date open kosong / tidak terbaca';
+        else if (endTs === null) item.reason = 'Status selesai, tapi date resolved, date closed dan date last update kosong / tidak terbaca';
+        else item.reason = 'Date selesai (' + item.endSource + ') lebih awal ' + r1(Math.abs(hours)) + ' jam dari date open';
+        item.editable = openTs !== null;
+      }
+      else if (hours < 24) { buckets.lt24++; item.bucket = 'lt24'; }
+      else if (hours <= 72) { buckets.d1to3++; item.bucket = 'd1to3'; }
+      else { buckets.gt3++; item.bucket = 'gt3'; }
     }
 
     const comps = Array.from(compMap.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
@@ -254,7 +272,7 @@ async function handleGet(context) {
         catByDay: flattenDayCat(intCat),
         daily: Array.from(dailyMap, ([k, n]) => { const [d, channel] = k.split('\u0001'); return { d, channel, n }; }).sort((a, b) => a.d.localeCompare(b.d))
       },
-      tickets: { total: tixTotal, buckets, excluded, catByDay: flattenDayCat(tixCat) },
+      tickets: { total: tixTotal, buckets, excluded, catByDay: flattenDayCat(tixCat), list: tixList.sort((a, b) => b.day.localeCompare(a.day) || b.rowId - a.rowId).slice(0, 3000) },
       mismatch,
       responseTime: rt,
       voice: {
@@ -270,5 +288,5 @@ async function handleGet(context) {
 }
 
 // Naikkan CASN_REV setiap kali bentuk respons berubah (field baru dsb.), supaya cache lama tidak terpakai.
-const CASN_REV = 4;
+const CASN_REV = 5;
 export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), CASN_REV);

@@ -57,6 +57,27 @@
   .tcard .t-val{ font-size:30px; font-weight:700; font-family:var(--heading); margin-top:6px; font-variant-numeric:tabular-nums; }
   .tcard .t-note{ font-size:11.5px; color:var(--slate-soft); margin-top:2px; }
   .tcard.main{ background:var(--teal-soft); border-color:#bfe0da; }
+  .tcard[data-tix]{ cursor:pointer; transition:box-shadow .15s, border-color .15s; }
+  .tcard[data-tix]:hover{ border-color:var(--teal); box-shadow:0 2px 10px rgba(15,122,107,.12); }
+  .tcard[data-tix].sel{ border-color:var(--teal); box-shadow:0 0 0 2px var(--teal); }
+  .tcard .t-hint{ font-size:10.5px; color:var(--teal); margin-top:6px; opacity:.8; }
+  .tx-box{ background:var(--card); border:1px solid var(--line); border-radius:12px; margin:0 0 18px; overflow:hidden; }
+  .tx-head{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .tx-head h3{ margin:0; font-size:15px; font-family:var(--heading); }
+  .tx-head .tx-sub{ color:var(--slate-soft); font-size:12px; }
+  .tx-head input[type=text]{ margin-left:auto; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:12.5px; width:220px; }
+  .tx-close{ border:1px solid var(--line); background:#fff; border-radius:8px; padding:5px 10px; cursor:pointer; font:inherit; font-size:12px; }
+  .tx-scroll{ overflow-x:auto; }
+  .tx-tbl{ border-collapse:collapse; width:100%; font-size:12.5px; }
+  .tx-tbl th{ font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:var(--slate-soft); text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .tx-tbl td{ padding:8px 10px; border-bottom:1px solid #eef1f4; vertical-align:top; }
+  .tx-tbl .mut{ color:var(--slate-soft); font-size:11px; }
+  .tx-reason{ color:#b3261e; font-weight:600; min-width:230px; }
+  .tx-edit{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; min-width:260px; }
+  .tx-edit input{ font:inherit; font-size:12px; padding:5px 7px; border:1px solid var(--line); border-radius:6px; }
+  .tx-edit button{ font:inherit; font-size:12px; font-weight:600; padding:5px 11px; border-radius:6px; border:1px solid var(--teal); background:var(--teal); color:#fff; cursor:pointer; }
+  .tx-edit button:disabled{ opacity:.45; cursor:not-allowed; }
+  .tx-msg{ font-size:11px; color:#b3261e; width:100%; }
   .tcard.main .t-val{ color:var(--teal); }
 
   .grid4{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
@@ -189,6 +210,7 @@ function render(){
     '<span class="b-sub">' + (data.periods ? nf(data.periods) + ' bulan tersimpan di database sejak Nov 2026' : 'Belum ada bulan tersimpan sejak Nov 2026') + '</span></div>';
   $('tab-int').innerHTML = renderInteraksi();
   $('tab-tix').innerHTML = renderTiket();
+  tixBindEdit();
   renderTops();
   catTrendChart();
   insightMount();
@@ -636,18 +658,20 @@ function renderTiket(){
   if (!data.periods){
     return '<div class="card"><div class="empty">Belum ada data sejak Nov 2026. Upload data bulan November di menu Monthly Report Interaction dan simpan ke database, lalu buka halaman ini lagi.</div></div>';
   }
+  if (tixSel === 'unknown' && !b.unknown){ tixSel = ''; tixQ = ''; }
   const done = b.lt24 + b.d1to3 + b.gt3 + b.unknown;
   const over24 = b.d1to3 + b.gt3;
   let html = '';
   if (T.excluded) html += '<div class="warn">' + nf(T.excluded) + ' tiket CASN yang posisinya di unit Supervisor tidak dihitung (aturan yang sama dengan halaman Ticketing).</div>';
-  const card = (l, v, n, cls, color) => '<div class="tcard' + (cls ? ' ' + cls : '') + '"><div class="t-label">' + (color ? '<span class="t-dot" style="background:' + color + '"></span>' : '') + l + '</div><div class="t-val">' + nf(v) + '</div>' + (n ? '<div class="t-note">' + n + '</div>' : '') + '</div>';
+  const card = (l, v, n, cls, color, key) => '<div class="tcard' + (cls ? ' ' + cls : '') + (key && tixSel === key ? ' sel' : '') + '"' + (key ? ' data-tix="' + key + '" title="Klik untuk lihat daftar tiketnya"' : '') + '><div class="t-label">' + (color ? '<span class="t-dot" style="background:' + color + '"></span>' : '') + l + '</div><div class="t-val">' + nf(v) + '</div>' + (n ? '<div class="t-note">' + n + '</div>' : '') + '</div>';
   html += '<div class="totals">' +
-    card('Total Tiket CASN', T.total, 'tiket escalated', 'main') +
-    card('Selesai &lt; 24 jam', b.lt24, pct(b.lt24, T.total) + ' dari total tiket', '', '#2e8b57') +
-    card('Selesai &gt; 24 jam', over24, 'antara 24 jam s.d. 3 hari: ' + nf(b.d1to3), '', '#c98a1d') +
-    card('Selesai &gt; 3 hari', b.gt3, pct(b.gt3, T.total) + ' dari total tiket', '', '#b3432f') +
-    card('Belum selesai', b.outstanding, 'open / on progress / pending', '', '#7f8a9a') +
-    (b.unknown ? card('Durasi tidak terhitung', b.unknown, 'selesai, tanggal tidak lengkap', '', '#7f8a9a') : '') + '</div>';
+    card('Total Tiket CASN', T.total, 'tiket escalated', 'main', '', 'all') +
+    card('Selesai &lt; 24 jam', b.lt24, pct(b.lt24, T.total) + ' dari total tiket', '', '#2e8b57', 'lt24') +
+    card('Selesai &gt; 24 jam', over24, 'antara 24 jam s.d. 3 hari: ' + nf(b.d1to3), '', '#c98a1d', 'over24') +
+    card('Selesai &gt; 3 hari', b.gt3, pct(b.gt3, T.total) + ' dari total tiket', '', '#b3432f', 'gt3') +
+    card('Belum selesai', b.outstanding, 'open / on progress / pending', '', '#7f8a9a', 'outstanding') +
+    (b.unknown ? card('Durasi tidak terhitung', b.unknown, 'selesai, tanggal tidak lengkap', '', '#7f8a9a', 'unknown') : '') + '</div>' +
+    '<div id="tix-detail">' + tixDetailHtml() + '</div>';
 
   html += '<div class="card"><h2>Durasi Penyelesaian Tiket CASN <span class="h-sub">dari date open sampai resolved / closed</span></h2><div class="card-body">';
   if (T.total){
@@ -662,6 +686,116 @@ function renderTiket(){
   html += mismatchCard('tix');
   return html;
 }
+
+// ---------------------------------------------------------------- Detail tiket per kartu (klik kartu)
+let tixSel = '', tixQ = '';
+const TIX_DEF = {
+  all: { title: 'Semua Tiket CASN', pick: () => true },
+  lt24: { title: 'Tiket selesai < 24 jam', pick: x => x.bucket === 'lt24' },
+  over24: { title: 'Tiket selesai > 24 jam', pick: x => x.bucket === 'd1to3' || x.bucket === 'gt3' },
+  gt3: { title: 'Tiket selesai > 3 hari', pick: x => x.bucket === 'gt3' },
+  outstanding: { title: 'Tiket belum selesai', pick: x => x.bucket === 'outstanding' },
+  unknown: { title: 'Tiket durasi tidak terhitung', pick: x => x.bucket === 'unknown' }
+};
+const TIX_BUCKET_LABEL = { lt24: '< 24 jam', d1to3: '24 jam – 3 hari', gt3: '> 3 hari', outstanding: 'Belum selesai', unknown: 'Tidak terhitung' };
+function tixFmtDt(ms, mode){
+  if (ms === null || ms === undefined) return '—';
+  const d = new Date(ms), pad = (n) => String(n).padStart(2, '0');
+  if (mode === 'plain') return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+  return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+function tixInputToMs(v, mode){ if (!v) return null; const t = mode === 'plain' ? Date.parse(v.length === 16 ? v + ':00Z' : v + 'Z') : new Date(v).getTime(); return isNaN(t) ? null : t; }
+function tixMsToStored(ms, mode){
+  if (mode !== 'plain') return new Date(ms).toISOString();
+  const d = new Date(ms), pad = (n) => String(n).padStart(2, '0');
+  return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+}
+function tixDur(h){
+  if (h === null || h === undefined) return '—';
+  if (h < 0) return nf(h) + ' jam';
+  if (h < 24) return nf(h) + ' jam';
+  const d = Math.floor(h / 24), rest = Math.round(h - d * 24);
+  return d + ' hari' + (rest ? ' ' + rest + ' jam' : '');
+}
+function tixRows(){
+  const def = TIX_DEF[tixSel]; if (!def) return { list: [], all: [] };
+  const all = ((data.tickets && data.tickets.list) || []).filter(def.pick);
+  const q = tixQ.trim().toLowerCase();
+  const list = q ? all.filter(x => (x.id + ' ' + x.cat + ' ' + x.company + ' ' + x.status + ' ' + x.subject + ' ' + (CH_LABEL[x.channel] || x.channel)).toLowerCase().indexOf(q) !== -1) : all;
+  return { list, all };
+}
+function tixRowsHtml(){
+  const { list, all } = tixRows();
+  const unk = tixSel === 'unknown', isAdmin = window.INTAN_ROLE === 'admin';
+  if (!all.length) return '<div class="empty" style="padding:18px">Tidak ada tiket di kategori ini.</div>';
+  if (!list.length) return '<div class="empty" style="padding:18px">Tidak ada tiket yang cocok dengan pencarian.</div>';
+  const MAX = 300, shown = list.slice(0, MAX);
+  let h = '<div class="tx-scroll"><table class="tx-tbl"><thead><tr><th>ID Tiket</th><th>Tanggal</th><th>Channel</th><th>Kategori</th><th>Perusahaan</th><th>Status</th><th>Date Open</th><th>Date Selesai</th><th>Durasi</th>' +
+    (tixSel === 'all' ? '<th>Hasil</th>' : '') + (unk ? '<th>Masalah</th><th>Isi Date Resolved manual</th>' : '') + '</tr></thead><tbody>';
+  shown.forEach(x => {
+    h += '<tr><td>' + esc(x.id) + '</td><td style="white-space:nowrap">' + esc(dmy(x.day)) + '</td><td>' + esc(CH_LABEL[x.channel] || x.channel) + '</td><td>' + esc(x.cat) + (x.subject ? '<div class="mut">' + esc(x.subject) + '</div>' : '') + '</td><td>' + esc(x.company || '—') + '</td><td>' + esc(x.status || '—') + '</td>' +
+      '<td style="white-space:nowrap">' + tixFmtDt(x.openTs, x.dateMode) + '</td><td style="white-space:nowrap">' + tixFmtDt(x.endTs, x.dateMode) + (x.endSource ? '<div class="mut">' + esc(x.endSource) + '</div>' : '') + '</td><td style="white-space:nowrap">' + tixDur(x.hours) + '</td>' +
+      (tixSel === 'all' ? '<td>' + esc(TIX_BUCKET_LABEL[x.bucket] || x.bucket) + '</td>' : '');
+    if (unk){
+      h += '<td class="tx-reason">' + esc(x.reason || '') + '</td><td>' + (x.editable
+        ? (isAdmin ? '<div class="tx-edit" data-row="' + esc(x.rowId) + '"><input type="datetime-local" step="1" aria-label="Date resolved tiket ' + esc(x.id) + '"><button type="button" disabled>Simpan</button><span class="tx-msg"></span></div>'
+                   : '<span class="mut">Hanya admin yang bisa mengisi</span>')
+        : '<span class="mut">Date open kosong, tidak bisa diisi dari sini. Koreksi di data sumber.</span>') + '</td>';
+    }
+    h += '</tr>';
+  });
+  h += '</tbody></table></div>';
+  if (list.length > MAX) h += '<div class="note" style="padding:10px 18px">Menampilkan ' + MAX + ' dari ' + nf(list.length) + ' tiket (terbaru dulu). Pakai kolom cari untuk mempersempit.</div>';
+  if (unk) h += '<div class="note" style="padding:10px 18px">Date resolved yang diisi disimpan ke database untuk baris tiket itu, lalu durasinya dihitung ulang. Kalau bulan ini di-upload ulang, isian manual tertimpa data dari file.</div>';
+  return h;
+}
+function tixDetailHtml(){
+  const def = TIX_DEF[tixSel]; if (!def) return '';
+  const { list, all } = tixRows();
+  return '<div class="tx-box"><div class="tx-head"><h3>' + esc(def.title) + '</h3><span class="tx-sub" id="tix-count">' + nf(all.length) + ' tiket</span>' +
+    '<input type="text" id="tix-q" placeholder="Cari ID, kategori, perusahaan, status…" value="' + esc(tixQ) + '"><button type="button" class="tx-close" id="tix-close">Tutup</button></div><div id="tix-rows">' + tixRowsHtml() + '</div></div>';
+}
+function tixRefresh(){
+  const el = $('tix-detail'); if (!el) return;
+  el.innerHTML = tixDetailHtml();
+  document.querySelectorAll('.tcard[data-tix]').forEach(c => c.classList.toggle('sel', c.dataset.tix === tixSel));
+  tixBindEdit();
+}
+function tixBindEdit(){
+  const byRow = {}; ((data.tickets && data.tickets.list) || []).forEach(x => { byRow[x.rowId] = x; });
+  document.querySelectorAll('#tix-rows .tx-edit').forEach(box => {
+    const t = byRow[box.dataset.row]; if (!t) return;
+    const inp = box.querySelector('input'), btn = box.querySelector('button'), msg = box.querySelector('.tx-msg');
+    inp.addEventListener('input', () => {
+      const ms = tixInputToMs(inp.value, t.dateMode);
+      msg.textContent = ''; btn.disabled = ms === null;
+      if (ms !== null && ms < t.openTs){ msg.textContent = 'Harus sama atau setelah date open (' + tixFmtDt(t.openTs, t.dateMode) + ').'; btn.disabled = true; }
+    });
+    btn.addEventListener('click', async () => {
+      const ms = tixInputToMs(inp.value, t.dateMode);
+      if (ms === null || ms < t.openTs) return;
+      if (!confirm('Simpan Date Resolved tiket ' + t.id + ' = ' + tixFmtDt(ms, t.dateMode) + ' ?\nIni mengubah data di database.')) return;
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        const res = await fetch('/api/ticketing/resolved', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticketRowId: t.rowId, value: tixMsToStored(ms, t.dateMode) }) });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error || ('status ' + res.status));
+        const keep = window.scrollY; await load(); window.scrollTo(0, keep);
+      } catch (e) { msg.textContent = 'Gagal: ' + e.message; btn.disabled = false; btn.textContent = 'Simpan'; }
+    });
+  });
+}
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('.tcard[data-tix]');
+  if (c){ tixSel = tixSel === c.dataset.tix ? '' : c.dataset.tix; tixQ = ''; tixRefresh(); if (tixSel){ const b = $('tix-detail'); if (b && b.getBoundingClientRect().top > window.innerHeight * 0.6) b.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } return; }
+  if (e.target.id === 'tix-close'){ tixSel = ''; tixQ = ''; tixRefresh(); }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'tix-q') return;
+  tixQ = e.target.value;
+  $('tix-rows').innerHTML = tixRowsHtml(); tixBindEdit();
+  $('tix-count').textContent = nf(tixRows().all.length) + ' tiket' + (tixQ.trim() ? ' (' + nf(tixRows().list.length) + ' cocok)' : '');
+});
 
 // ---------------------------------------------------------------- events
 document.addEventListener('input', (e) => {

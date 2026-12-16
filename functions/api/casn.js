@@ -78,6 +78,7 @@ async function handleGet(context) {
 
     const base = {
       start: CASN_START, end: null, periods: periods.length,
+      allInteractions: { total: 0, byChannel: {} },
       interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [], daily: [] },
       tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], list: [] },
       responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
@@ -114,6 +115,21 @@ async function handleGet(context) {
       try { raw = t.raw_json ? JSON.parse(t.raw_json) : {}; } catch (e) { raw = {}; }
       if (keySet.size < 400) Object.keys(raw).forEach(k => keySet.add(k));
       parsed.push({ t, raw, day });
+    }
+
+    // --- semua interaksi di periode CASN (tanpa filter customer category CASN), untuk perbandingan porsi CASN ---
+    // Aturan sama dengan interaksi CASN: tanpa channel manual, hari WIB dari date_start (fallback date_open), mulai CASN_START.
+    const allByChannel = {};
+    let allTotal = 0;
+    {
+      const dayX = "CASE WHEN COALESCE(date_start, date_open) LIKE '%Z' THEN date(datetime(COALESCE(date_start, date_open), '+7 hours')) ELSE substr(COALESCE(date_start, date_open), 1, 10) END";
+      for (let i = 0; i < ids.length; i += 80) {
+        const part = ids.slice(i, i + 80);
+        const sql = "SELECT lower(COALESCE(NULLIF(trim(channel), ''), 'lainnya')) AS ch, COUNT(*) AS n FROM tickets WHERE period_id IN (" + part.map(() => '?').join(',') +
+                    ") AND lower(COALESCE(channel, '')) <> 'manual' AND COALESCE(date_start, date_open) IS NOT NULL AND (" + dayX + ") >= ? GROUP BY ch";
+        const { results } = await env.DB.prepare(sql).bind(...part, CASN_START).all();
+        (results || []).forEach(r => { allByChannel[r.ch] = (allByChannel[r.ch] || 0) + Number(r.n); allTotal += Number(r.n); });
+      }
     }
 
     // --- salah isi: detail sub category mengandung "CASN" tapi customer category bukan CASN ---
@@ -265,6 +281,7 @@ async function handleGet(context) {
     return Response.json({
       ...base,
       end: maxDay,
+      allInteractions: { total: allTotal, byChannel: allByChannel },
       interactions: {
         total: parsed.length, byChannel: chanCount, types: typeCount,
         companies: topComps,
@@ -288,5 +305,5 @@ async function handleGet(context) {
 }
 
 // Naikkan CASN_REV setiap kali bentuk respons berubah (field baru dsb.), supaya cache lama tidak terpakai.
-const CASN_REV = 5;
+const CASN_REV = 6;
 export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), CASN_REV);

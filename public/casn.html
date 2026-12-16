@@ -664,7 +664,10 @@ function renderInteraksi(){
   if (!total) html += '<div class="warn"><b>Belum ada interaksi CASN</b> sejak ' + esc(dmy(data.start)) + '. Pastikan kolom customer category berisi "CASN" (kolom ticket_Customer_Category, bisa diubah di Setting → Konfigurasi Kolom).</div>';
 
   // total + per channel
-  html += '<div class="totals"><div class="tcard main"><div class="t-label">Total Interaksi CASN</div><div class="t-val">' + nf(total) + '</div><div class="t-note">semua channel</div></div>' +
+  const AI = data.allInteractions || { total: 0, byChannel: {} };
+  html += '<div class="totals">' + (AI.total
+      ? '<div class="tcard"><div class="t-label">Total Interaksi (Semua)</div><div class="t-val">' + nf(AI.total) + '</div><div class="t-note"><b style="color:var(--teal)">' + pct(total, AI.total) + '</b> di antaranya CASN (' + nf(total) + ')</div><div class="t-hint">' + esc(dmy(data.start)) + ' – ' + esc(dmy(data.end || data.start)) + ' · semua customer category</div></div>' : '') +
+    '<div class="tcard main"><div class="t-label">Total Interaksi CASN</div><div class="t-val">' + nf(total) + '</div><div class="t-note">semua channel</div></div>' +
     chans.map(k => '<div class="tcard"><div class="t-label"><span class="t-dot" style="background:' + chColor(k) + '"></span>' + esc(CH_LABEL[k] || k) + '</div><div class="t-val">' + nf(I.byChannel[k]) +
       '</div><div class="t-note">' + pct(I.byChannel[k], total) + ' dari total</div></div>').join('') + '</div>';
 

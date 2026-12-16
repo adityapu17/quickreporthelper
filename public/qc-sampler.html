@@ -97,6 +97,11 @@
   .stat .label{ font-size:10.5px; color:var(--slate-soft); font-weight:600; text-transform:uppercase; letter-spacing:.03em; margin-bottom:5px; }
   .stat .value{ font-size:17px; font-weight:700; font-family:var(--mono); }
 
+  .range-row{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .range-row label{ display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--slate-soft); font-weight:600; }
+  .range-row input[type=date]{ font-family:var(--sans); font-size:13px; padding:6px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  .range-note{ flex-basis:100%; font-size:12px; color:var(--slate-soft); }
+  .range-note.warn{ color:#b3261e; font-weight:600; }
   .target-row{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .target-label{ font-size:12.5px; font-weight:600; color:var(--slate-soft); margin-right:4px; }
   .pill{ font-family:var(--sans); font-size:12.5px; font-weight:600; border-radius:999px; border:1px solid var(--line); padding:6px 14px; background:var(--card); color:var(--slate); cursor:pointer; }
@@ -189,6 +194,15 @@
           <div class="stat"><div class="label">≈ Minggu</div><div class="value" id="statWeeks">0</div></div>
           <div class="stat"><div class="label">Target sample</div><div class="value" id="statTarget">0</div></div>
         </div>
+        <div class="range-row">
+          <span class="target-label">Rentang sampling:</span>
+          <label>Dari <input type="date" id="rangeFrom"></label>
+          <label>Sampai <input type="date" id="rangeTo"></label>
+          <button class="pill sm active" id="rangeAll" type="button">Semua data</button>
+          <button class="pill sm" id="range7" type="button">7 hari terakhir</button>
+          <button class="pill sm" id="range14" type="button">14 hari terakhir</button>
+          <div class="range-note" id="rangeNote"></div>
+        </div>
         <div class="target-row">
           <span class="target-label">Jumlah sample:</span>
           <button class="pill sm active" id="targetAuto">Auto</button>
@@ -273,6 +287,7 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
 
 // ---------- state ----------
 let rawRows = null, sourceLabel = '', dateRange = null, autoTarget = 4, targetOverride = null;
+let dataRange = null, activeRows = [], rangeFrom = '', rangeTo = ''; // rawRows = semua data; activeRows = data dalam rentang sampling
 let selectedAgent = '', selectedChannel = '', samples = [], sampleMeta = null;
 
 const MONTHS = ['','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
@@ -339,29 +354,94 @@ function onDataLoaded(rows, label){
   rawRows = rows;
   sourceLabel = label;
   selectedAgent = ''; selectedChannel = ''; samples = []; sampleMeta = null; targetOverride = null;
-  dateRange = QcLib.computeDateRange(rawRows);
-  autoTarget = dateRange ? QcLib.getSampleTarget(dateRange.days) : 4;
+  dataRange = QcLib.computeDateRange(rawRows);
+  rangeFrom = ''; rangeTo = '';
+  const fromEl = document.getElementById('rangeFrom'), toEl = document.getElementById('rangeTo');
+  if (dataRange && dataRange.min){
+    fromEl.min = toEl.min = QcLib.formatDateISO(dataRange.min);
+    fromEl.max = toEl.max = QcLib.formatDateISO(dataRange.max);
+    fromEl.value = QcLib.formatDateISO(dataRange.min); toEl.value = QcLib.formatDateISO(dataRange.max);
+  } else { fromEl.value = toEl.value = ''; }
 
   document.getElementById('fileNameLabel').textContent = '📄 ' + sourceLabel + ' — ' + rawRows.length + ' baris';
-  document.getElementById('statTotal').textContent = rawRows.length;
-  document.getElementById('statRange').textContent = dateRange && dateRange.min ? (QcLib.formatDate(dateRange.min) + ' – ' + QcLib.formatDate(dateRange.max)) : '-';
-  document.getElementById('statWeeks').textContent = dateRange ? Math.max(1, Math.round(dateRange.days / 7)) : 0;
-  document.getElementById('statTarget').textContent = autoTarget;
-  document.getElementById('targetAuto').textContent = 'Auto (' + autoTarget + ')';
+  applyRange(false);
   setTargetActive(null);
 
   document.getElementById('loadedInfo').style.display = 'block';
   fadeInEl(document.getElementById('loadedInfo'));
 
-  renderAgentList();
   document.getElementById('card-agent').style.display = 'block';
   fadeInEl(document.getElementById('card-agent'));
   document.getElementById('card-channel').style.display = 'none';
   document.getElementById('card-result').style.display = 'none';
 }
 
+// ---------- rentang tanggal sampling ----------
+const DAY_MS = 86400000;
+const parseYmd = (v) => { const p = String(v).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+// Hitung ulang baris aktif + statistik dari rentang yang dipilih. Pilihan agent/channel dipertahankan kalau masih ada di rentang baru.
+function applyRange(refreshSelection){
+  if (!rawRows) return;
+  const note = document.getElementById('rangeNote');
+  note.textContent = ''; note.classList.remove('warn');
+  if (!dataRange || !dataRange.min){
+    activeRows = []; dateRange = null; autoTarget = 4;
+  } else {
+    let f = rangeFrom ? parseYmd(rangeFrom) : startOfDay(dataRange.min);
+    let t = rangeTo ? parseYmd(rangeTo) : startOfDay(dataRange.max);
+    if (f > t){ const x = f; f = t; t = x; rangeFrom = QcLib.formatDateISO(f); rangeTo = QcLib.formatDateISO(t); note.textContent = 'Tanggal "Dari" lebih besar dari "Sampai", keduanya ditukar.'; }
+    const endEx = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+    activeRows = rawRows.filter(r => r.date && r.date >= f && r.date < endEx);
+    const days = Math.round((t - f) / DAY_MS) + 1;
+    dateRange = { min: f, max: t, days };
+    autoTarget = QcLib.getSampleTarget(days);
+    const full = f <= startOfDay(dataRange.min) && t >= startOfDay(dataRange.max);
+    if (!activeRows.length){ note.textContent = 'Tidak ada data di rentang ini. Data tersedia ' + QcLib.formatDate(dataRange.min) + ' – ' + QcLib.formatDate(dataRange.max) + '.'; note.classList.add('warn'); }
+    else if (!note.textContent) note.textContent = full ? '' : 'Sampling hanya dari ' + activeRows.length + ' baris pada ' + QcLib.formatDate(f) + ' – ' + QcLib.formatDate(t) + ' (' + days + ' hari).';
+    document.getElementById('rangeAll').classList.toggle('active', full);
+    const lastDay = startOfDay(dataRange.max);
+    [7, 14].forEach(n => document.getElementById('range' + n).classList.toggle('active', !full && t.getTime() === lastDay.getTime() && days === n));
+    document.getElementById('rangeFrom').value = QcLib.formatDateISO(f); document.getElementById('rangeTo').value = QcLib.formatDateISO(t);
+  }
+  document.getElementById('statTotal').textContent = activeRows.length;
+  document.getElementById('statRange').textContent = dateRange ? (QcLib.formatDate(dateRange.min) + ' – ' + QcLib.formatDate(dateRange.max)) : '-';
+  document.getElementById('statWeeks').textContent = dateRange ? Math.max(1, Math.round(dateRange.days / 7)) : 0;
+  document.getElementById('statTarget').textContent = currentTarget();
+  document.getElementById('targetAuto').textContent = 'Auto (' + autoTarget + ')';
+
+  renderAgentList();
+  if (!refreshSelection) return;
+  if (!selectedAgent || window.__allAgents.indexOf(selectedAgent) === -1){
+    selectedAgent = ''; selectedChannel = ''; samples = []; sampleMeta = null;
+    document.getElementById('card-channel').style.display = 'none';
+    document.getElementById('card-result').style.display = 'none';
+    return;
+  }
+  renderChannelList();
+  const chans = [...new Set(activeRows.filter(r => r.agent === selectedAgent).map(r => r.channel).filter(Boolean))];
+  if (!selectedChannel || chans.indexOf(selectedChannel) === -1){
+    selectedChannel = ''; samples = []; sampleMeta = null;
+    renderChannelList();
+    document.getElementById('card-result').style.display = 'none';
+    return;
+  }
+  resample();
+}
+document.getElementById('rangeFrom').addEventListener('change', (e) => { rangeFrom = e.target.value; applyRange(true); });
+document.getElementById('rangeTo').addEventListener('change', (e) => { rangeTo = e.target.value; applyRange(true); });
+document.getElementById('rangeAll').addEventListener('click', () => { rangeFrom = ''; rangeTo = ''; applyRange(true); });
+[7, 14].forEach(n => document.getElementById('range' + n).addEventListener('click', () => {
+  if (!dataRange || !dataRange.min) return;
+  const t = startOfDay(dataRange.max);
+  const f = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (n - 1));
+  rangeFrom = QcLib.formatDateISO(f < startOfDay(dataRange.min) ? startOfDay(dataRange.min) : f); rangeTo = QcLib.formatDateISO(t);
+  applyRange(true);
+}));
+
 document.getElementById('btnResetFile').addEventListener('click', () => {
-  rawRows = null; sourceLabel = ''; dateRange = null; selectedAgent = ''; selectedChannel = ''; samples = []; sampleMeta = null;
+  rawRows = null; activeRows = []; dataRange = null; sourceLabel = ''; dateRange = null; selectedAgent = ''; selectedChannel = ''; samples = []; sampleMeta = null;
   document.getElementById('loadedInfo').style.display = 'none';
   document.getElementById('card-agent').style.display = 'none';
   document.getElementById('card-channel').style.display = 'none';
@@ -383,7 +463,7 @@ document.getElementById('target8').addEventListener('click', () => { targetOverr
 
 // ---------- agent list ----------
 function renderAgentList(){
-  const agents = [...new Set(rawRows.map(r => r.agent).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+  const agents = [...new Set(activeRows.map(r => r.agent).filter(Boolean))].sort((a,b) => a.localeCompare(b));
   document.getElementById('agentCountNote').textContent = agents.length + ' agent ditemukan di data.';
   window.__allAgents = agents;
   paintAgentPills(agents);
@@ -410,7 +490,7 @@ function pickAgent(agent){
 }
 
 function renderChannelList(){
-  const channels = [...new Set(rawRows.filter(r => r.agent === selectedAgent).map(r => r.channel).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+  const channels = [...new Set(activeRows.filter(r => r.agent === selectedAgent).map(r => r.channel).filter(Boolean))].sort((a,b) => a.localeCompare(b));
   document.getElementById('channelNote').innerHTML = 'Channel yang tersedia untuk <b style="color:var(--ink);">' + esc(selectedAgent) + '</b>.';
   const row = document.getElementById('channelPillRow');
   if (!channels.length){ row.innerHTML = '<span style="color:var(--slate-soft); font-size:13px;">Tidak ada channel untuk agent ini.</span>'; return; }
@@ -429,7 +509,7 @@ function pickChannel(channel){
 // ---------- sampling ----------
 function resample(){
   if (!rawRows || !selectedAgent || !selectedChannel || !dateRange || !dateRange.min) return;
-  const eligibleRows = QcLib.filterEligibleRows(rawRows, selectedAgent, selectedChannel);
+  const eligibleRows = QcLib.filterEligibleRows(activeRows, selectedAgent, selectedChannel);
   const { results, meta } = QcLib.generateSamples({ eligibleRows, min: dateRange.min, max: dateRange.max, sampleTarget: currentTarget() });
   samples = results; sampleMeta = meta;
   document.getElementById('statTarget').textContent = currentTarget();

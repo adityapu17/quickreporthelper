@@ -1,4 +1,4 @@
-// GET /api/casn-sla?channel=email&from=YYYY-MM-DD&to=YYYY-MM-DD&h1=0&h2=23&limit=15
+// GET /api/casn-sla?channel=email|whatsapp|nonvoice&from=YYYY-MM-DD&to=YYYY-MM-DD&h1=0&h2=23&limit=15
 //
 // SL (Service Level) interaksi = persen balasan (outbound) yang dibalas dalam <= `limit` menit (default 15)
 // dibanding total balasan, pada rentang tanggal (WIB) dan rentang jam (WIB, inklusif) tertentu.
@@ -19,7 +19,8 @@ async function handleGet(context) {
   const { env, request } = context;
   try {
     const q = new URL(request.url).searchParams;
-    const channel = ['email', 'whatsapp'].includes(q.get('channel')) ? q.get('channel') : 'email';
+    const channel = ['email', 'whatsapp', 'nonvoice'].includes(q.get('channel')) ? q.get('channel') : 'email';
+    const chans = channel === 'nonvoice' ? ['email', 'whatsapp'] : [channel]; // nonvoice = Email + WhatsApp digabung
     const dateOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
     let from = dateOk(q.get('from')) ? q.get('from') : CASN_START;
     if (from < CASN_START) from = CASN_START;
@@ -47,10 +48,10 @@ async function handleGet(context) {
       const part = ids.slice(i, i + 80);
       const sql = `SELECT ${dayExpr} AS d, COUNT(*) AS n, SUM(CASE WHEN gap_min <= ? THEN 1 ELSE 0 END) AS ok, SUM(gap_min) AS sum
                    FROM response_gaps
-                   WHERE period_id IN (${part.map(() => '?').join(',')}) AND lower(channel) = ? AND gap_date IS NOT NULL AND gap_min IS NOT NULL
+                   WHERE period_id IN (${part.map(() => '?').join(',')}) AND lower(channel) IN (${chans.map(() => '?').join(',')}) AND gap_date IS NOT NULL AND gap_min IS NOT NULL
                      AND ${dayExpr} >= ? AND ${dayExpr} <= ? AND ${hourExpr} BETWEEN ? AND ?
                    GROUP BY ${dayExpr}`;
-      const { results } = await env.DB.prepare(sql).bind(limit, ...part, channel, from, to, h1, h2).all();
+      const { results } = await env.DB.prepare(sql).bind(limit, ...part, ...chans, from, to, h1, h2).all();
       (results || []).forEach(r => {
         const a = dayRec(r.d); a.n += Number(r.n) || 0; a.ok += Number(r.ok) || 0; a.sum += Number(r.sum) || 0;
         aTot.n += Number(r.n) || 0; aTot.ok += Number(r.ok) || 0; aTot.sum += Number(r.sum) || 0;
@@ -65,5 +66,5 @@ async function handleGet(context) {
   }
 }
 
-const SLA_REV = 2;
+const SLA_REV = 3;
 export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), SLA_REV);

@@ -501,7 +501,7 @@ function slaCard(){
   const min = data.start, max = data.end || data.start;
   return '<div class="card" id="sla-card"><h2>SL (Service Level) Balasan <span class="h-sub">balasan (outbound) yang dibalas ≤ batas menit dibanding total balasan, dari Detail Interaction non-voice (semua interaksi, bukan hanya CASN)</span></h2><div class="card-body">' +
     '<div class="filters">' +
-    '<label>Channel<select data-sla="channel"><option value="email"' + (sla.channel === 'email' ? ' selected' : '') + '>Email</option><option value="whatsapp"' + (sla.channel === 'whatsapp' ? ' selected' : '') + '>WhatsApp</option></select></label>' +
+    '<label>Channel<select data-sla="channel"><option value="email"' + (sla.channel === 'email' ? ' selected' : '') + '>Email</option><option value="whatsapp"' + (sla.channel === 'whatsapp' ? ' selected' : '') + '>WhatsApp</option><option value="nonvoice"' + (sla.channel === 'nonvoice' ? ' selected' : '') + '>Non Voice (Email + WhatsApp)</option></select></label>' +
     '<label>Dari tanggal<input type="date" data-sla="from" min="' + min + '" max="' + max + '" value="' + sla.from + '"></label>' +
     '<label>Sampai tanggal<input type="date" data-sla="to" min="' + min + '" max="' + max + '" value="' + sla.to + '"></label>' +
     '<label>Jam mulai (WIB)<select data-sla="h1">' + hours(sla.h1) + '</select></label>' +
@@ -515,7 +515,7 @@ function slaRender(){
   if (sla.loading && !sla.res){ box.innerHTML = '<div class="empty">Menghitung…</div>'; return; }
   if (sla.err){ box.innerHTML = '<div class="warn">Gagal memuat SL: ' + esc(sla.err) + '</div>'; return; }
   const r = sla.res; if (!r) return;
-  const T = r.total, chLabel = r.channel === 'email' ? 'email' : 'WhatsApp';
+  const T = r.total, chLabel = r.channel === 'email' ? 'email' : (r.channel === 'nonvoice' ? 'Non Voice (Email + WhatsApp)' : 'WhatsApp');
   let html = '<div class="note" style="margin:0 0 10px">Rentang: ' + esc(dmy(r.from)) + ' – ' + (r.to ? esc(dmy(r.to)) : 'terakhir') + ' · jam ' + String(r.h1).padStart(2, '0') + ':00–' + String(r.h2).padStart(2, '0') + ':59 WIB · ' + chLabel + '</div>';
   if (!T || !T.n){
     box.innerHTML = html + '<div class="empty">Tidak ada balasan ' + chLabel + ' pada rentang tanggal/jam ini.</div>'; return;

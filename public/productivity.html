@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Productivity — Intan</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shell.css">
+<style>
+  :root{
+    --ink:#1b2430; --slate:#425066; --slate-soft:#6b7a8f; --line:#d9e0e8;
+    --paper:#f6f8fa; --card:#ffffff; --teal:#0f7a6b; --teal-soft:#e4f2ef;
+    --red:#b3432f; --amber:#c98a1d;
+    --mono:"IBM Plex Mono","SFMono-Regular",Consolas,monospace;
+    --sans:"Segoe UI","Poppins",Arial,sans-serif; --heading:"Poppins","Segoe UI",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans);}
+  button,select,input{font-family:var(--sans);}
+  header{padding:26px 32px 18px; border-bottom:1px solid var(--line); background:var(--card); display:flex; align-items:flex-start; justify-content:space-between; gap:20px;}
+  header h1{margin:0 0 4px; font-size:20px; font-weight:700; font-family:var(--heading);}
+  header p{margin:0; font-size:12.5px; color:var(--slate-soft);}
+  .header-account{display:flex; align-items:center; gap:10px; font-size:12.5px; color:var(--slate-soft); white-space:nowrap;}
+  .header-account button{background:none; border:1px solid var(--line); border-radius:6px; padding:5px 11px; font-size:12px; cursor:pointer; color:var(--slate);}
+  .header-account button:hover{background:var(--paper);}
+  .wrap{max-width:1280px; margin:0 auto; padding:22px 32px 64px;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:10px; margin-bottom:18px; box-shadow:0 1px 2px rgba(20,30,45,.04);}
+  .card h2{margin:0; padding:13px 18px; font-size:14px; font-weight:700; border-bottom:1px solid var(--line); background:#fbfcfd; font-family:var(--heading); border-radius:10px 10px 0 0;}
+  .card .body{padding:16px 18px;}
+  .filters{display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end;}
+  .f{display:flex; flex-direction:column; gap:4px; font-size:11.5px; color:var(--slate-soft); font-weight:600;}
+  .f input,.f select{font-size:13px; padding:7px 9px; border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--ink);}
+  .btn{font-size:12.5px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--slate); border-radius:7px; padding:7px 12px; cursor:pointer;}
+  .btn:hover{background:var(--paper);} .btn.pri{background:var(--teal); border-color:var(--teal); color:#fff;}
+  .btn.on{background:var(--teal-soft); border-color:var(--teal); color:var(--teal);}
+  .presets{display:flex; gap:6px; flex-wrap:wrap;}
+  .agent-box{border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:14px;}
+  .agent-head{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;}
+  .agent-head input{flex:1; min-width:160px; font-size:13px; padding:6px 9px; border:1px solid var(--line); border-radius:7px;}
+  .agent-list{display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow:auto;}
+  .chip{display:inline-flex; align-items:center; gap:6px; font-size:12px; border:1px solid var(--line); border-radius:999px; padding:4px 10px; cursor:pointer; background:#fff; user-select:none;}
+  .chip input{margin:0;} .chip.on{background:var(--teal-soft); border-color:var(--teal); color:var(--teal); font-weight:600;}
+  .chip small{color:var(--slate-soft); font-weight:400;}
+  .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:18px;}
+  .kpi{background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px;}
+  .kpi .l{font-size:11.5px; color:var(--slate-soft); font-weight:600;} .kpi .v{font-size:22px; font-weight:700; font-family:var(--heading); margin-top:2px;}
+  .kpi .s{font-size:11.5px; color:var(--slate-soft); margin-top:2px;}
+  .tbl-wrap{overflow:auto; max-height:70vh;}
+  table{border-collapse:separate; border-spacing:0; font-size:12px; width:max-content; min-width:100%;}
+  th,td{padding:6px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap;}
+  th{position:sticky; top:0; background:#f1f4f7; z-index:2; font-weight:700; color:var(--slate);}
+  td:first-child,th:first-child{position:sticky; left:0; text-align:left; background:#fff; z-index:1; border-right:1px solid var(--line); max-width:240px; overflow:hidden; text-overflow:ellipsis;}
+  th:first-child{background:#f1f4f7; z-index:3;}
+  tfoot td{font-weight:700; background:#f8fafb; position:sticky; bottom:0;}
+  tfoot td:first-child{z-index:3;}
+  td.z{color:#b7c0cb;} td.tot{font-weight:700; background:#f8fafb;}
+  th.we,td.we{box-shadow:inset 0 -2px 0 rgba(201,138,29,.35);}
+  .empty{padding:28px; text-align:center; color:var(--slate-soft); font-size:13px;}
+  .warn{background:#fff7e6; border:1px solid #f0d9a8; color:#7a5a12; border-radius:8px; padding:9px 12px; font-size:12.5px; margin-bottom:14px;}
+  .note{font-size:12px; color:var(--slate-soft); margin-top:8px;}
+  .bars{display:flex; flex-direction:column; gap:5px;}
+  .bar-row{display:grid; grid-template-columns:200px 1fr 70px; gap:10px; align-items:center; font-size:12px;}
+  .bar-row .nm{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .bar-row .tr{background:#eef2f5; border-radius:5px; height:14px; overflow:hidden;} .bar-row .fl{background:var(--teal); height:100%;}
+  .bar-row .n{text-align:right; font-variant-numeric:tabular-nums;}
+  .spinner{display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--teal); border-radius:50%; animation:spin .7s linear infinite; margin-right:8px; vertical-align:-2px;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  @media (max-width:700px){ .wrap{padding:16px;} header{padding:18px 16px;} .bar-row{grid-template-columns:110px 1fr 50px;} }
+</style>
+</head>
+<body data-section="productivity">
+<script src="/shell.js"></script>
+<header>
+  <div>
+    <h1>Productivity</h1>
+    <p>Jumlah interaksi yang dibuat / disubmit tiap agent per hari (nama dari kolom Created By Name).</p>
+  </div>
+  <div class="header-account">
+    <span id="whoami"></span>
+    <button id="btn-logout">Logout</button>
+  </div>
+</header>
+<div class="wrap">
+  <div class="card"><h2>Filter</h2><div class="body">
+    <div class="filters">
+      <label class="f">Dari<input type="date" id="from"></label>
+      <label class="f">Sampai<input type="date" id="to"></label>
+      <label class="f">Channel<select id="chan"><option value="">Semua channel</option></select></label>
+      <button class="btn pri" id="btn-go">Tampilkan</button>
+      <div class="presets" id="presets">
+        <button class="btn" data-p="month">Bulan terbaru</button>
+        <button class="btn" data-p="7">7 hari terakhir</button>
+        <button class="btn" data-p="14">14 hari terakhir</button>
+        <button class="btn" data-p="30">30 hari terakhir</button>
+        <button class="btn" data-p="all">Semua data</button>
+      </div>
+    </div>
+    <div class="agent-box">
+      <div class="agent-head">
+        <b style="font-size:12.5px">Agent</b>
+        <input type="search" id="aq" placeholder="Cari nama agent...">
+        <button class="btn" id="a-all">Pilih semua</button>
+        <button class="btn" id="a-none">Hapus semua</button>
+        <span id="a-count" class="note" style="margin:0"></span>
+      </div>
+      <div class="agent-list" id="alist"><span class="note">Memuat...</span></div>
+    </div>
+    <div class="note" id="meta"></div>
+  </div></div>
+  <div id="out"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n).toLocaleString('id-ID');
+const MON = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const DOW = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
+let DATA = null, BOUNDS = null, SEL = new Set(), KNOWN = new Set(), reqId = 0;
+
+fetch('/api/me').then(r => r.ok ? r.json() : null).then(d => { if (d && d.email) $('whoami').textContent = d.email; }).catch(() => {});
+
+function addDays(s, n){ const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dayLabel(s){ return Number(s.slice(8)) + ' ' + MON[Number(s.slice(5, 7)) - 1]; }
+function isWe(s){ const w = new Date(s + 'T00:00:00Z').getUTCDay(); return w === 0 || w === 6; }
+function rangeDays(a, b){ const r = []; for (let d = a; d <= b && r.length < 400; d = addDays(d, 1)) r.push(d); return r; }
+
+async function load(from, to){
+  const my = ++reqId;
+  $('out').innerHTML = '<div class="card"><div class="body"><span class="spinner"></span>Memuat data...</div></div>';
+  const qs = from && to ? '?from=' + from + '&to=' + to : '';
+  let d;
+  try {
+    const r = await fetch('/api/productivity' + qs);
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+  } catch (e) {
+    if (my === reqId) $('out').innerHTML = '<div class="card"><div class="body"><div class="warn">Gagal memuat: ' + esc(e.message) + '</div></div></div>';
+    return;
+  }
+  if (my !== reqId) return;
+  DATA = d; BOUNDS = d.bounds;
+  if (!d.bounds) { $('out').innerHTML = '<div class="card"><div class="body empty">Belum ada data di database. Upload dulu lewat menu Monthly.</div></div>'; $('alist').innerHTML = ''; return; }
+  $('from').value = d.from; $('to').value = d.to;
+  const chans = Array.from(new Set(d.rows.map(r => r.channel))).sort();
+  const cur = $('chan').value;
+  $('chan').innerHTML = '<option value="">Semua channel</option>' + chans.map(c => '<option value="' + esc(c) + '"' + (c === cur ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+  const agents = Array.from(new Set(d.rows.map(r => r.agent)));
+  // agent baru otomatis terpilih; pilihan lama dipertahankan
+  agents.forEach(a => { if (!KNOWN.has(a)) { KNOWN.add(a); SEL.add(a); } });
+  renderAgents(); render();
+}
+
+function agentTotals(){
+  const t = new Map(); const ch = $('chan').value;
+  (DATA ? DATA.rows : []).forEach(r => { if (!ch || r.channel === ch) t.set(r.agent, (t.get(r.agent) || 0) + r.n); });
+  return t;
+}
+function renderAgents(){
+  const q = $('aq').value.trim().toLowerCase();
+  const all = Array.from(new Set(DATA.rows.map(r => r.agent)));
+  const tot = agentTotals();
+  all.sort((a, b) => (tot.get(b) || 0) - (tot.get(a) || 0) || a.localeCompare(b));
+  const vis = all.filter(a => !q || a.toLowerCase().indexOf(q) !== -1);
+  $('alist').innerHTML = vis.length ? vis.map(a =>
+    '<label class="chip' + (SEL.has(a) ? ' on' : '') + '"><input type="checkbox" data-a="' + esc(a) + '"' + (SEL.has(a) ? ' checked' : '') + '>' +
+    esc(a) + ' <small>' + fmt(tot.get(a) || 0) + '</small></label>').join('') : '<span class="note">Tidak ada agent.</span>';
+  const n = all.filter(a => SEL.has(a)).length;
+  $('a-count').textContent = n + ' dari ' + all.length + ' agent dipilih';
+}
+
+function render(){
+  if (!DATA || !DATA.bounds) return;
+  const ch = $('chan').value, from = DATA.from, to = DATA.to;
+  const days = rangeDays(from, to);
+  const rows = DATA.rows.filter(r => SEL.has(r.agent) && (!ch || r.channel === ch));
+  const m = new Map(); const dayTot = {}; const agTot = new Map();
+  rows.forEach(r => {
+    if (!m.has(r.agent)) m.set(r.agent, {});
+    const o = m.get(r.agent); o[r.d] = (o[r.d] || 0) + r.n;
+    dayTot[r.d] = (dayTot[r.d] || 0) + r.n; agTot.set(r.agent, (agTot.get(r.agent) || 0) + r.n);
+  });
+  const agents = Array.from(m.keys()).sort((a, b) => agTot.get(b) - agTot.get(a) || a.localeCompare(b));
+  const total = agents.reduce((s, a) => s + agTot.get(a), 0);
+  const activeDays = days.filter(d => dayTot[d]).length;
+  let h = '';
+  const meta = [];
+  if (DATA.agentColumn) meta.push('Kolom agent: ' + DATA.agentColumn); else meta.push('Kolom Created By Name tidak ditemukan di data');
+  meta.push('Tanggal: ' + (DATA.dateColumn || 'date_start / date_open') + ' (WIB)');
+  $('meta').textContent = meta.join(' · ');
+  if (!DATA.agentColumn) h += '<div class="warn">Kolom <b>Created By Name</b> tidak ditemukan di data yang tersimpan, jadi semua interaksi masuk ke "(tanpa nama)". Kalau nama kolomnya beda, isi <code>productivity_agent</code> di tabel column_config.</div>';
+  else if (DATA.noAgent) h += '<div class="note" style="margin:0 0 12px">' + fmt(DATA.noAgent) + ' interaksi tanpa nama agent ditampilkan sebagai "(tanpa nama)".</div>';
+  if (DATA.noDate) h += '<div class="note" style="margin:0 0 12px">' + fmt(DATA.noDate) + ' baris tanpa tanggal terbaca tidak dihitung.</div>';
+  if (!agents.length) { $('out').innerHTML = h + '<div class="card"><div class="body empty">Tidak ada data untuk filter ini.</div></div>'; return; }
+
+  const top = agents[0];
+  h += '<div class="kpis">' +
+    kpi('Total Interaksi', fmt(total), fmt(activeDays) + ' hari ada aktivitas') +
+    kpi('Agent Aktif', fmt(agents.length), 'dari ' + fmt(new Set(DATA.rows.map(r => r.agent)).size) + ' agent di periode ini') +
+    kpi('Rata-rata / Agent / Hari', (total / Math.max(1, agents.reduce((s, a) => s + Object.keys(m.get(a)).length, 0))).toFixed(1), 'dihitung per hari aktif agent') +
+    kpi('Rata-rata Harian', activeDays ? (total / activeDays).toFixed(1) : '0', 'total semua agent terpilih') +
+    kpi('Agent Teratas', esc(top), fmt(agTot.get(top)) + ' interaksi') + '</div>';
+
+  // chart total harian
+  const max = Math.max.apply(null, days.map(d => dayTot[d] || 0), 1);
+  const W = Math.max(520, days.length * 22), H = 150, pl = 28, bw = (W - pl) / days.length;
+  let svg = '<svg viewBox="0 0 ' + W + ' ' + (H + 28) + '" style="width:100%;min-width:' + Math.min(W, 900) + 'px;height:auto">';
+  [0, .5, 1].forEach(f => { const y = H - f * (H - 12); svg += '<line x1="' + pl + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="#e3e8ee"/><text x="0" y="' + (y + 3) + '" font-size="9" fill="#6b7a8f">' + Math.round(max * f) + '</text>'; });
+  days.forEach((d, i) => {
+    const v = dayTot[d] || 0, bh = v / max * (H - 12), x = pl + i * bw;
+    svg += '<rect x="' + (x + 2) + '" y="' + (H - bh) + '" width="' + Math.max(2, bw - 4) + '" height="' + bh + '" rx="2" fill="' + (isWe(d) ? '#c98a1d' : '#0f7a6b') + '"><title>' + esc(dayLabel(d) + ': ' + v) + '</title></rect>';
+    if (days.length <= 40 || i % Math.ceil(days.length / 40) === 0) svg += '<text x="' + (x + bw / 2) + '" y="' + (H + 12) + '" font-size="8.5" text-anchor="middle" fill="#6b7a8f">' + Number(d.slice(8)) + '</text>';
+  });
+  h += '<div class="card"><h2>Total interaksi per hari <span style="font-weight:400;color:#6b7a8f;font-size:11.5px">(oranye = Sabtu/Minggu)</span></h2><div class="body" style="overflow:auto">' + svg + '</svg></div></div>';
+
+  // matriks
+  let t = '<table><thead><tr><th>Agent</th>' + days.map(d => '<th class="' + (isWe(d) ? 'we' : '') + '" title="' + DOW[new Date(d + 'T00:00:00Z').getUTCDay()] + '">' + esc(dayLabel(d)) + '</th>').join('') + '<th>Total</th><th>Rata² / hari aktif</th></tr></thead><tbody>';
+  agents.forEach(a => {
+    const o = m.get(a), act = Object.keys(o).length;
+    t += '<tr><td title="' + esc(a) + '">' + esc(a) + '</td>' + days.map(d => {
+      const v = o[d] || 0; if (!v) return '<td class="z">·</td>';
+      const al = Math.min(.55, .06 + (v / Math.max(1, rowMax(o))) * .5);
+      return '<td style="background:rgba(15,122,107,' + al.toFixed(2) + ')">' + v + '</td>';
+    }).join('') + '<td class="tot">' + fmt(agTot.get(a)) + '</td><td class="tot">' + (agTot.get(a) / act).toFixed(1) + '</td></tr>';
+  });
+  t += '</tbody><tfoot><tr><td>Total</td>' + days.map(d => '<td>' + (dayTot[d] || '·') + '</td>').join('') + '<td>' + fmt(total) + '</td><td>' + (activeDays ? (total / activeDays).toFixed(1) : '0') + '</td></tr></tfoot></table>';
+  h += '<div class="card"><h2>Produktivitas harian per agent</h2><div class="body" style="padding:0"><div class="tbl-wrap">' + t + '</div></div></div>';
+
+  // total per agent
+  const mx = agTot.get(top);
+  h += '<div class="card"><h2>Total per agent</h2><div class="body"><div class="bars">' + agents.map(a =>
+    '<div class="bar-row"><span class="nm" title="' + esc(a) + '">' + esc(a) + '</span><span class="tr"><span class="fl" style="display:block;width:' + (agTot.get(a) / mx * 100).toFixed(1) + '%"></span></span><span class="n">' + fmt(agTot.get(a)) + '</span></div>').join('') + '</div></div></div>';
+  h += '<div style="margin-bottom:18px"><button class="btn" id="btn-csv">Download CSV</button></div>';
+  $('out').innerHTML = h;
+  $('btn-csv').onclick = () => csv(agents, days, m, agTot, dayTot);
+}
+function rowMax(o){ let x = 1; for (const k in o) if (o[k] > x) x = o[k]; return x; }
+function kpi(l, v, s){ return '<div class="kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>'; }
+function csv(agents, days, m, agTot, dayTot){
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const lines = [[q('Agent')].concat(days.map(q), [q('Total')]).join(',')];
+  agents.forEach(a => lines.push([q(a)].concat(days.map(d => m.get(a)[d] || 0), [agTot.get(a)]).join(',')));
+  lines.push([q('Total')].concat(days.map(d => dayTot[d] || 0), [agents.reduce((s, a) => s + agTot.get(a), 0)]).join(','));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'productivity_' + DATA.from + '_' + DATA.to + '.csv'; a.click();
+}
+
+function preset(p){
+  if (!BOUNDS) return;
+  const max = BOUNDS.max; let f, t = max;
+  if (p === 'all') { f = BOUNDS.min; }
+  else if (p === 'month') { f = max.slice(0, 8) + '01'; }
+  else { f = addDays(max, -(Number(p) - 1)); if (f < BOUNDS.min) f = BOUNDS.min; }
+  load(f, t);
+}
+$('presets').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) preset(b.dataset.p); });
+$('btn-go').addEventListener('click', () => { if ($('from').value && $('to').value) load($('from').value, $('to').value); });
+$('chan').addEventListener('change', () => { renderAgents(); render(); });
+$('aq').addEventListener('input', renderAgents);
+$('alist').addEventListener('change', e => {
+  const c = e.target.closest('input[data-a]'); if (!c) return;
+  if (c.checked) SEL.add(c.dataset.a); else SEL.delete(c.dataset.a);
+  renderAgents(); render();
+});
+$('a-all').addEventListener('click', () => { const q = $('aq').value.trim().toLowerCase(); DATA.rows.forEach(r => { if (!q || r.agent.toLowerCase().indexOf(q) !== -1) SEL.add(r.agent); }); renderAgents(); render(); });
+$('a-none').addEventListener('click', () => { const q = $('aq').value.trim().toLowerCase(); DATA.rows.forEach(r => { if (!q || r.agent.toLowerCase().indexOf(q) !== -1) SEL.delete(r.agent); }); renderAgents(); render(); });
+$('btn-logout').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/login'; });
+load();
+</script>
+</body>
+</html>

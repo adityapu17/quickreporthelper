@@ -620,7 +620,8 @@ function parseDetailFile(buf){
     bySession[sess].push({
       channel: (row[idx.channel] || '').toString().trim().toLowerCase(),
       action: (row[idx.action] || '').toString().trim().toUpperCase(),
-      t: row[idx.dreceived] instanceof Date ? row[idx.dreceived].getTime() : null
+      t: row[idx.dreceived] instanceof Date ? row[idx.dreceived].getTime() : null,
+      iid: row[idx.id], sess
     });
   });
   const gapsByChannel = {};
@@ -635,7 +636,8 @@ function parseDetailFile(buf){
         const gapMin = (cur.t - prv.t) / 60000;
         if (gapMin >= 0){
           if (!gapsByChannel[cur.channel]) gapsByChannel[cur.channel] = [];
-          gapsByChannel[cur.channel].push({ gapMin, date: new Date(cur.t) });
+          // inDate/session/iid: dipakai untuk daftar balasan terlambat di halaman CASN (waktu pesan masuk, session, ID interaksi balasan)
+          gapsByChannel[cur.channel].push({ gapMin, date: new Date(cur.t), inDate: new Date(prv.t), session: cur.sess, iid: cur.iid });
         }
       }
     }
@@ -2115,7 +2117,9 @@ function flattenGaps(gapsByChannel){
   Object.entries(gapsByChannel || {}).forEach(([chan, arr]) => {
     (arr || []).forEach(g => out.push({
       channel: chan, gapMin: g.gapMin,
-      date: g.date instanceof Date ? g.date.toISOString() : null
+      date: g.date instanceof Date ? g.date.toISOString() : null,
+      inDate: g.inDate instanceof Date ? g.inDate.toISOString() : null,
+      session: g.session == null ? null : String(g.session), iid: g.iid == null ? null : String(g.iid)
     }));
   });
   return out;

@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS response_gaps (
   FOREIGN KEY(period_id) REFERENCES periods(id)
 );
 CREATE INDEX IF NOT EXISTS idx_gaps_period ON response_gaps(period_id);
+-- kolom tambahan response_gaps (waktu pesan masuk, session, ID interaksi) ditambahkan otomatis oleh functions/_lib/gap-cols.js
 
 -- Voice call records from the "Detail Interaction Voice" (CDR) file. Powers
 -- AHT / Call Offered / Abandoned / N-FCR for the Voice channel when loading

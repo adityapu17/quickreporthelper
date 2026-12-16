@@ -77,6 +77,22 @@
   .tx-edit input{ font:inherit; font-size:12px; padding:5px 7px; border:1px solid var(--line); border-radius:6px; }
   .tx-edit button{ font:inherit; font-size:12px; font-weight:600; padding:5px 11px; border-radius:6px; border:1px solid var(--teal); background:var(--teal); color:#fff; cursor:pointer; }
   .tx-edit button:disabled{ opacity:.45; cursor:not-allowed; }
+  .late-link{ color:var(--amber,#b26a00); font-weight:700; text-decoration:underline; cursor:pointer; background:none; border:0; font:inherit; padding:0; }
+  .late-link:hover{ color:#8a5200; }
+  .lm-back{ position:fixed; inset:0; background:rgba(15,23,32,.45); z-index:200; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .lm{ background:var(--card,#fff); border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.3); width:min(1100px,100%); max-height:88vh; display:flex; flex-direction:column; overflow:hidden; }
+  .lm-head{ display:flex; align-items:flex-start; gap:12px; padding:16px 20px; border-bottom:1px solid var(--line); }
+  .lm-head h3{ margin:0; font-size:16px; font-family:var(--heading); }
+  .lm-head .lm-sub{ font-size:12px; color:var(--slate-soft); margin-top:3px; }
+  .lm-actions{ margin-left:auto; display:flex; gap:8px; flex:none; }
+  .lm-actions button{ border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .lm-body{ overflow:auto; padding:0; }
+  .lm-body table{ border-collapse:collapse; width:100%; font-size:12.5px; }
+  .lm-body th{ position:sticky; top:0; background:#f7f9fb; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:var(--slate-soft); text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .lm-body td{ padding:8px 12px; border-bottom:1px solid #eef1f4; white-space:nowrap; }
+  .lm-body td.num, .lm-body th.num{ text-align:right; font-variant-numeric:tabular-nums; }
+  .lm-note{ padding:10px 20px; font-size:12px; color:var(--slate-soft); border-top:1px solid var(--line); }
+  .lm-warn{ margin:12px 20px 0; padding:9px 12px; background:#fff6e5; border:1px solid #f0d49b; border-radius:8px; font-size:12px; color:#7a5200; }
   .tx-msg{ font-size:11px; color:#b3261e; width:100%; }
   .tcard.main .t-val{ color:var(--teal); }
 
@@ -523,14 +539,83 @@ function slaRender(){
   html += '<div class="grid4">' +
     '<div class="mini"><div class="m-label">SL ≤ ' + nf(r.limit) + ' menit</div><div class="m-val" style="color:#3568c9">' + dec(T.sla, 2) + '%</div><div class="m-note">' + nf(T.ok) + ' dari ' + nf(T.n) + ' balasan</div></div>' +
     '<div class="mini"><div class="m-label">Dibalas ≤ ' + nf(r.limit) + ' menit</div><div class="m-val">' + nf(T.ok) + '</div><div class="m-note">balasan tepat waktu</div></div>' +
-    '<div class="mini"><div class="m-label">Terlambat</div><div class="m-val" style="color:var(--amber)">' + nf(T.late) + '</div><div class="m-note">' + pct(T.late, T.n) + ' dari total balasan</div></div>' +
+    '<div class="mini"><div class="m-label">Terlambat</div><div class="m-val" style="color:var(--amber)">' + lateLink('all', T.late) + '</div><div class="m-note">' + pct(T.late, T.n) + ' dari total balasan</div></div>' +
     '<div class="mini"><div class="m-label">Rata-rata response time</div><div class="m-val">' + dec(T.avgMin, 2) + '</div><div class="m-note">menit per balasan</div></div></div>';
   html += '<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tanggal</th><th class="num">Total balasan</th><th class="num">≤ ' + nf(r.limit) + ' menit</th><th class="num">Terlambat</th><th class="num">SL</th><th class="num">Rata-rata (menit)</th></tr></thead><tbody>' +
-    r.days.map(d => '<tr><td>' + esc(dmy(d.d)) + '</td><td class="num">' + nf(d.n) + '</td><td class="num">' + nf(d.ok) + '</td><td class="num">' + nf(d.late) + '</td><td class="num">' + dec(d.sla, 1) + '%</td><td class="num">' + dec(d.avgMin, 2) + '</td></tr>').join('') +
-    '<tr style="font-weight:700"><td>Total</td><td class="num">' + nf(T.n) + '</td><td class="num">' + nf(T.ok) + '</td><td class="num">' + nf(T.late) + '</td><td class="num">' + dec(T.sla, 1) + '%</td><td class="num">' + dec(T.avgMin, 2) + '</td></tr></tbody></table></div>' +
+    r.days.map(d => '<tr><td>' + esc(dmy(d.d)) + '</td><td class="num">' + nf(d.n) + '</td><td class="num">' + nf(d.ok) + '</td><td class="num">' + lateLink(d.d, d.late) + '</td><td class="num">' + dec(d.sla, 1) + '%</td><td class="num">' + dec(d.avgMin, 2) + '</td></tr>').join('') +
+    '<tr style="font-weight:700"><td>Total</td><td class="num">' + nf(T.n) + '</td><td class="num">' + nf(T.ok) + '</td><td class="num">' + lateLink('all', T.late) + '</td><td class="num">' + dec(T.sla, 1) + '%</td><td class="num">' + dec(T.avgMin, 2) + '</td></tr></tbody></table></div>' +
     '<div class="note">Satu baris = satu balasan agent terhadap pesan customer (pasangan pesan masuk → balasan dalam satu session). Tanggal dan jam mengikuti waktu balasan dikirim (WIB).</div>';
   box.innerHTML = html;
 }
+// ---- Popup daftar balasan terlambat (klik angka "Terlambat" di kartu SL) ----
+function lateLink(day, n){
+  if (!n) return nf(n);
+  return '<button type="button" class="late-link" data-late="' + esc(day) + '" title="Klik untuk lihat daftar balasan yang terlambat">' + nf(n) + '</button>';
+}
+function wibTxt(iso){
+  if (!iso) return '—';
+  const t = Date.parse(iso); if (isNaN(t)) return esc(iso);
+  const d = new Date(t + 7 * 3600000), pad = (n) => String(n).padStart(2, '0');
+  return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+}
+let lateData = null;
+function closeLate(){ const el = $('late-modal'); if (el) el.remove(); document.removeEventListener('keydown', lateKey); lateData = null; }
+function lateKey(e){ if (e.key === 'Escape') closeLate(); }
+async function openLate(day){
+  closeLate();
+  const r = sla.res; if (!r) return;
+  const back = document.createElement('div');
+  back.className = 'lm-back'; back.id = 'late-modal';
+  back.innerHTML = '<div class="lm" role="dialog" aria-modal="true"><div class="lm-head"><div><h3>Memuat daftar balasan terlambat…</h3></div><div class="lm-actions"><button type="button" data-lm="close">Tutup</button></div></div><div class="lm-body"><div class="empty" style="padding:30px">Memuat…</div></div></div>';
+  document.body.appendChild(back);
+  back.addEventListener('click', (e) => { if (e.target === back || (e.target.closest && e.target.closest('[data-lm="close"]'))) closeLate(); });
+  document.addEventListener('keydown', lateKey);
+  const q = new URLSearchParams({ channel: r.channel, h1: r.h1, h2: r.h2, limit: r.limit, late: '1' });
+  if (r.from) q.set('from', r.from);
+  if (r.to) q.set('to', r.to);
+  if (day !== 'all') q.set('day', day);
+  try {
+    const res = await fetch('/api/casn-sla?' + q.toString());
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || ('status ' + res.status));
+    if (!$('late-modal')) return;
+    lateData = { j, day, r };
+    renderLate();
+  } catch (e) {
+    const b = back.querySelector('.lm-body'); if (b) b.innerHTML = '<div class="warn" style="margin:20px">Gagal memuat: ' + esc(e.message) + '</div>';
+  }
+}
+function renderLate(){
+  const { j, day, r } = lateData, L = j.late, back = $('late-modal'); if (!back) return;
+  const chLabel = r.channel === 'email' ? 'Email' : (r.channel === 'nonvoice' ? 'Non Voice (Email + WhatsApp)' : 'WhatsApp');
+  const when = day === 'all' ? (dmy(r.from) + ' – ' + (r.to ? dmy(r.to) : 'terakhir')) : dmy(day);
+  const missing = L.total - L.withDetail;
+  let h = '<div class="lm-head"><div><h3>Balasan terlambat &gt; ' + nf(r.limit) + ' menit · ' + esc(when) + '</h3><div class="lm-sub">' + esc(chLabel) + ' · jam ' + String(r.h1).padStart(2, '0') + ':00–' + String(r.h2).padStart(2, '0') + ':59 WIB · ' + nf(L.total) + ' balasan terlambat' + (L.total > L.shown ? ' (menampilkan ' + nf(L.shown) + ' terlama)' : '') + '</div></div>' +
+    '<div class="lm-actions"><button type="button" data-lm="csv">Unduh CSV</button><button type="button" data-lm="close">Tutup</button></div></div>';
+  if (L.total && missing > 0) h += '<div class="lm-warn">' + (L.withDetail ? nf(missing) + ' dari ' + nf(L.total) : 'Semua') + ' balasan di daftar ini belum punya waktu pesan masuk, session, dan ID interaksi, karena bulan datanya di-upload sebelum fitur ini ada. Upload ulang file Detail Interaction (non-voice) bulan itu di Monthly lalu simpan ke database untuk melengkapinya.</div>';
+  h += '<div class="lm-body">';
+  if (!L.rows.length) h += '<div class="empty" style="padding:30px">Tidak ada balasan terlambat.</div>';
+  else h += '<table><thead><tr><th>#</th><th>Channel</th><th>Pesan masuk (WIB)</th><th>Dibalas (WIB)</th><th class="num">Lama balas (menit)</th><th class="num">Lewat batas (menit)</th><th>Session ID</th><th>ID interaksi</th></tr></thead><tbody>' +
+    L.rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(CH_LABEL[x.channel] || x.channel) + '</td><td>' + wibTxt(x.inAt) + '</td><td>' + wibTxt(x.replyAt) + '</td><td class="num">' + dec(x.gapMin, 2) + '</td><td class="num">' + dec(x.gapMin - r.limit, 2) + '</td><td>' + esc(x.session || '—') + '</td><td>' + esc(x.interactionId || '—') + '</td></tr>').join('') + '</tbody></table>';
+  h += '</div><div class="lm-note">Satu baris = satu balasan agent yang dikirim lebih lama dari ' + nf(r.limit) + ' menit setelah pesan customer masuk. Diurutkan dari yang terlama. Klik di luar kotak atau tekan Esc untuk menutup.</div>';
+  back.querySelector('.lm').innerHTML = h;
+}
+document.addEventListener('click', (e) => {
+  const lk = e.target.closest('[data-late]');
+  if (lk){ openLate(lk.getAttribute('data-late')); return; }
+  const b = e.target.closest('[data-lm="csv"]');
+  if (b && lateData){
+    const { j, day, r } = lateData;
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const csv = ['No,Channel,Pesan masuk (WIB),Dibalas (WIB),Lama balas (menit),Lewat batas (menit),Session ID,ID interaksi'].concat(j.late.rows.map((x, i) =>
+      [i + 1, CH_LABEL[x.channel] || x.channel, wibTxt(x.inAt), wibTxt(x.replyAt), x.gapMin, Math.round((x.gapMin - r.limit) * 100) / 100, x.session || '', x.interactionId || ''].map(q).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'balasan_terlambat_' + r.channel + '_' + (day === 'all' ? 'semua' : day) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+});
+
 let slaTimer = null;
 function slaLoad(){
   clearTimeout(slaTimer);

@@ -8,7 +8,8 @@ const TICKET_COLS = [
   'detail_sub_category', 'escalated', 'date_start', 'date_open', 'date_end',
   'phone', 'customer_email', 'customer_category', 'company', 'raw_json'
 ];
-const GAP_COLS = ['period_id', 'channel', 'gap_min', 'gap_date'];
+import { ensureGapExtraCols } from '../../_lib/gap-cols.js';
+const GAP_COLS = ['period_id', 'channel', 'gap_min', 'gap_date', 'in_date', 'session_id', 'interaction_id'];
 const VOICE_COLS = ['period_id', 'event', 'talktime_min', 'call_date'];
 
 const CONFIGS = {
@@ -19,8 +20,9 @@ const CONFIGS = {
     r.customerEmail || null, r.customerCategory || null, r.company || null,
     JSON.stringify(r.raw || {})
   ]},
-  gap: { table: 'response_gaps', cols: GAP_COLS, chunk: 20, toParams: (id, r) => [
-    id, r.channel || null, r.gapMin, r.date || null
+  gap: { table: 'response_gaps', cols: GAP_COLS, chunk: 12, toParams: (id, r) => [ // 7 kolom x 12 baris = 84 parameter (batas D1: 100)
+    id, r.channel || null, r.gapMin, r.date || null, r.inDate || null,
+    r.session == null ? null : String(r.session), r.iid == null ? null : String(r.iid)
   ]},
   voice: { table: 'voice_records', cols: VOICE_COLS, chunk: 20, toParams: (id, r) => [
     id, r.event || null, r.talktimeMin, r.date || null
@@ -35,6 +37,7 @@ export async function onRequestPost(context) {
     if (!period_id || !cfg || !Array.isArray(rows)) {
       return Response.json({ error: 'period_id, valid kind, and rows[] are required' }, { status: 400 });
     }
+    if (kind === 'gap') await ensureGapExtraCols(env);
     for (let i = 0; i < rows.length; i += cfg.chunk) {
       const chunk = rows.slice(i, i + cfg.chunk);
       const placeholders = chunk.map(() => '(' + cfg.cols.map(() => '?').join(',') + ')').join(',');

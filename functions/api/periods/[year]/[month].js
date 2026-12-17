@@ -1,4 +1,5 @@
 import { cachedJson, bumpVersion } from '../../../_lib/cache.js';
+import { ensurePostTable } from '../../../_lib/post-tbl.js';
 async function handleGet(context) {
   const { env, params } = context;
   const year = Number(params.year), month = Number(params.month);
@@ -11,6 +12,12 @@ async function handleGet(context) {
     env.DB.prepare('SELECT channel, gap_min, gap_date FROM response_gaps WHERE period_id = ?').bind(period.id).all(),
     env.DB.prepare('SELECT event, talktime_min, call_date FROM voice_records WHERE period_id = ?').bind(period.id).all()
   ]);
+
+  let posts = [];
+  try {
+    await ensurePostTable(env);
+    posts = ((await env.DB.prepare('SELECT channel, day, n FROM detail_posts WHERE period_id = ?').bind(period.id).all()).results || []);
+  } catch (e) { posts = []; }
 
   const rows = (ticketsRes.results || []).map(t => ({
     channel: t.channel,
@@ -31,7 +38,7 @@ async function handleGet(context) {
   const gaps = (gapsRes.results || []).map(g => ({ channel: g.channel, gapMin: g.gap_min, date: g.gap_date }));
   const voiceRecords = (voiceRes.results || []).map(v => ({ event: v.event, talktimeMin: v.talktime_min, date: v.call_date }));
 
-  return Response.json({ year: period.year, month: period.month, label: period.label, rows, gaps, voiceRecords });
+  return Response.json({ year: period.year, month: period.month, label: period.label, rows, gaps, voiceRecords, posts });
 }
 
 export async function onRequestDelete(context) {
@@ -43,9 +50,10 @@ export async function onRequestDelete(context) {
   await env.DB.prepare('DELETE FROM tickets WHERE period_id = ?').bind(period.id).run();
   await env.DB.prepare('DELETE FROM response_gaps WHERE period_id = ?').bind(period.id).run();
   await env.DB.prepare('DELETE FROM voice_records WHERE period_id = ?').bind(period.id).run();
+  try { await ensurePostTable(env); await env.DB.prepare('DELETE FROM detail_posts WHERE period_id = ?').bind(period.id).run(); } catch (e) { /* abaikan */ }
   await env.DB.prepare('DELETE FROM periods WHERE id = ?').bind(period.id).run();
   await bumpVersion(env);
   return Response.json({ ok: true });
 }
 
-export const onRequestGet = (context) => cachedJson(context, () => handleGet(context));
+export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), 2);

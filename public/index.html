@@ -28,6 +28,8 @@
   button:active{ transform:scale(.96); }
   select:focus, input:focus{ outline:none; border-color:var(--teal); box-shadow:0 0 0 3px rgba(15,122,107,.12); }
   section.result.show .card{ animation:cardIn .25s ease both; }
+  .btn-mini{ font-family:var(--sans); font-size:12px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--slate); border-radius:7px; padding:5px 11px; cursor:pointer; }
+  .btn-mini:hover{ background:var(--paper); border-color:var(--teal); color:var(--teal); }
   .fade-in{ animation:cardIn .2s ease both; }
   .bot-helper{ position:relative; }
   .bot-helper button{
@@ -155,6 +157,7 @@
 <script>if (new URLSearchParams(location.search).get('mode') === 'weekly') { document.body.setAttribute('data-section', 'weekly'); document.title = 'Weekly Report Interaction - Intan'; document.documentElement.classList.add('weekly-mode'); }</script>
 <script src="/shell.js"></script>
 <script src="/insight-lib.js"></script>
+<script src="/traffic-report.js"></script>
 <button class="exit-capture" id="btn-exit-capture">✕ Keluar Mode Capture</button>
 
 <header>
@@ -374,6 +377,19 @@
   </section>
 
   <div id="extra-analysis" style="display:none;">
+    <div class="card" id="traffic-card" style="max-width:100%;">
+      <h2>Daily Traffic Report <span id="traffic-label" style="font-weight:400; font-size:12.5px; color:var(--slate-soft); margin-left:8px;"></span>
+        <span style="margin-left:auto; display:flex; gap:8px;">
+          <button type="button" class="btn-mini" id="btn-traffic-copy">Copy Tabel</button>
+          <button type="button" class="btn-mini" id="btn-traffic-xlsx">Export Excel</button>
+        </span>
+      </h2>
+      <div style="padding:14px 20px 18px;">
+        <div id="traffic-note" style="font-size:12px; color:var(--slate-soft); margin-bottom:10px;"></div>
+        <div id="traffic-wrap" style="overflow:auto; max-height:70vh;"></div>
+      </div>
+    </div>
+
     <div class="card" style="max-width:820px;">
       <h2>Filter &amp; Analisa Top Kategori <span id="filter-scope-label" style="font-weight:400; font-size:12.5px; color:var(--slate-soft); margin-left:8px;"></span></h2>
       <div style="padding:16px 20px 20px;">
@@ -618,8 +634,14 @@ function parseDetailFile(buf){
     });
   });
   const gapsByChannel = {};
+  const postsIn = {}; // { channel: { 'YYYY-MM-DD': jumlah pesan IN } } untuk tabel Daily Traffic Report
   Object.values(bySession).forEach(msgs => {
     const sorted = msgs.filter(m => m.t !== null).sort((a,b) => a.t - b.t);
+    sorted.forEach(m => {
+      if (m.action !== 'IN') return;
+      const d = new Date(m.t), k = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+      (postsIn[m.channel] = postsIn[m.channel] || {})[k] = ((postsIn[m.channel] || {})[k] || 0) + 1;
+    });
     for (let i = 1; i < sorted.length; i++){
       const cur = sorted[i], prv = sorted[i-1];
       // Strict IN -> OUT only: a genuine reply to a customer message.
@@ -635,6 +657,7 @@ function parseDetailFile(buf){
       }
     }
   });
+  Object.defineProperty(gapsByChannel, 'posts', { value: postsIn, enumerable: false, writable: true });
   return gapsByChannel; // raw gaps per channel; averaged + month-filtered at render time
 }
 function avgResponseTimeForMonth(gapsByChannel, chan, year, month){
@@ -2117,6 +2140,11 @@ function flattenGaps(gapsByChannel){
   });
   return out;
 }
+function flattenPosts(detail){
+  const out = [], p = (detail && detail.posts) || {};
+  Object.keys(p).forEach(ch => Object.keys(p[ch]).forEach(day => out.push({ channel: ch, day, n: p[ch][day] })));
+  return out;
+}
 function flattenVoice(records){
   return (records || []).map(r => ({
     event: r.event, talktimeMin: r.talktimeMin,
@@ -2159,7 +2187,8 @@ async function apiSavePeriod(bundle){
   }));
   const gapRows = flattenGaps(bundle.detail);
   const voiceRows = flattenVoice(bundle.voice);
-  const totalItems = ticketRows.length + gapRows.length + voiceRows.length || 1;
+  const postRows = flattenPosts(bundle.detail);
+  const totalItems = ticketRows.length + gapRows.length + voiceRows.length + postRows.length || 1;
   let done = 0;
 
   setSaveProgress(0, 'Menyiapkan... ');
@@ -2225,6 +2254,23 @@ async function apiSavePeriod(bundle){
     }
   }
 
+  if (postRows.length){
+    for (let i = 0; i < postRows.length; i += SAVE_UPLOAD_CHUNK) {
+      const chunk = postRows.slice(i, i + SAVE_UPLOAD_CHUNK);
+      const res = await fetch('/api/periods/chunk', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ period_id, kind: 'post', rows: chunk })
+      });
+      if (!res.ok) {
+        setSaveProgress(null);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error('Gagal menyimpan jumlah post customer (' + res.status + '): ' + (errData.error || 'unknown'));
+      }
+      done += chunk.length;
+      setSaveProgress((done / totalItems) * 100, 'Menyimpan post customer... ');
+    }
+  }
+
   const finRes = await fetch('/api/periods/finalize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2264,13 +2310,17 @@ function rowsToTicketData(payload){
   return { byChannel, periodLabel: payload.label, periodYear: payload.year, periodMonth: payload.month };
 }
 // Reconstructs the same gapsByChannel shape parseDetailFile() produces.
-function rowsToGapsByChannel(gaps){
+function rowsToGapsByChannel(gaps, posts){
   const gapsByChannel = {};
   (gaps || []).forEach(g => {
     if (!gapsByChannel[g.channel]) gapsByChannel[g.channel] = [];
     gapsByChannel[g.channel].push({ gapMin: g.gapMin, date: g.date ? new Date(g.date) : null });
   });
-  return Object.keys(gapsByChannel).length ? gapsByChannel : null;
+  const postsIn = {};
+  (posts || []).forEach(p => { (postsIn[p.channel] = postsIn[p.channel] || {})[p.day] = p.n; });
+  if (!Object.keys(gapsByChannel).length && !Object.keys(postsIn).length) return null;
+  Object.defineProperty(gapsByChannel, 'posts', { value: Object.keys(postsIn).length ? postsIn : null, enumerable: false, writable: true });
+  return gapsByChannel;
 }
 // Reconstructs the same records shape parseVoiceFile() produces.
 function rowsToVoiceRecords(voiceRecords){
@@ -2424,7 +2474,7 @@ document.getElementById('btn-compare-db').addEventListener('click', async () => 
   st.textContent = 'Memuat perbandingan...';
   try {
     const [yb, mb] = valB.split('-').map(Number);
-    const load = (p) => ({ ticket: rowsToTicketData(p), detail: rowsToGapsByChannel(p.gaps), voice: rowsToVoiceRecords(p.voiceRecords) });
+    const load = (p) => ({ ticket: rowsToTicketData(p), detail: rowsToGapsByChannel(p.gaps, p.posts), voice: rowsToVoiceRecords(p.voiceRecords) });
     if (!valA || valA === 'none' || !valA.includes('-')) {
       let pa = await apiLoadPeriod(yb, mb);
       if (WEEKLY) pa = cutPayload(pa, cutDay);
@@ -2647,10 +2697,38 @@ document.getElementById('view-select').addEventListener('change', renderPopulati
 document.getElementById('channel-select').addEventListener('change', () => { if (curr.ticket) refreshFilterValueOptions(); });
 document.getElementById('view-select').addEventListener('change', () => { if (curr.ticket) refreshFilterValueOptions(); });
 
+let TRAFFIC_MODEL = null;
+function renderTraffic(){
+  const card = document.getElementById('traffic-card');
+  if (WEEKLY) { card.style.display = 'none'; return; }
+  const m = QRTraffic.build(curr);
+  TRAFFIC_MODEL = m;
+  if (!m) { card.style.display = 'none'; return; }
+  card.style.display = '';
+  document.getElementById('traffic-label').textContent = m.label;
+  document.getElementById('traffic-wrap').innerHTML = QRTraffic.html(m);
+  const miss = [];
+  if (m.missing.voice) miss.push('file Detail Interaction Voice belum ada (baris Inbound Call kosong)');
+  if (m.missing.gaps) miss.push('file Detail Interaction non-voice belum ada (Post Replied &amp; Response Time kosong)');
+  else if (m.missing.posts) miss.push('Total Post from Customer kosong: upload ulang file Detail Interaction non-voice bulan ini lalu simpan ke database');
+  miss.push('Average Waiting Time belum tersedia di data, jadi dikosongkan');
+  document.getElementById('traffic-note').innerHTML = miss.join(' · ');
+}
+document.getElementById('btn-traffic-copy').addEventListener('click', async (e) => {
+  if (!TRAFFIC_MODEL) return;
+  const b = e.currentTarget, old = b.textContent;
+  b.textContent = (await QRTraffic.copy(TRAFFIC_MODEL)) ? 'Tersalin ✓' : 'Gagal copy';
+  setTimeout(() => { b.textContent = old; }, 1600);
+});
+document.getElementById('btn-traffic-xlsx').addEventListener('click', () => {
+  if (TRAFFIC_MODEL) QRTraffic.download(TRAFFIC_MODEL, 'Daily_Traffic_Report_' + String(TRAFFIC_MODEL.label).replace(/\s+/g, '_') + '.xlsx');
+});
+
 function refreshExtraAnalysis(){
   const panel = document.getElementById('extra-analysis');
   if (!curr.ticket){ panel.style.display = 'none'; return; }
   panel.style.display = '';
+  renderTraffic();
   refreshFilterValueOptions();
   refreshPopChannelOptions();
 }

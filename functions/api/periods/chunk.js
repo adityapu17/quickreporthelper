@@ -1,5 +1,5 @@
 // POST /api/periods/chunk  body: { period_id, kind, rows: [...] }
-// kind: 'ticket' | 'gap' | 'voice' - inserts a batch of rows into the
+// kind: 'ticket' | 'gap' | 'voice' | 'post' - inserts a batch of rows into the
 // matching table (called repeatedly by the client so it can show a %
 // progress bar). Internally re-chunks per kind to stay under D1's
 // 100-bound-parameter-per-query limit.
@@ -9,7 +9,9 @@ const TICKET_COLS = [
   'phone', 'customer_email', 'customer_category', 'company', 'raw_json'
 ];
 import { ensureGapExtraCols } from '../../_lib/gap-cols.js';
+import { ensurePostTable } from '../../_lib/post-tbl.js';
 const GAP_COLS = ['period_id', 'channel', 'gap_min', 'gap_date', 'in_date', 'session_id', 'interaction_id'];
+const POST_COLS = ['period_id', 'channel', 'day', 'n'];
 const VOICE_COLS = ['period_id', 'event', 'talktime_min', 'call_date'];
 
 const CONFIGS = {
@@ -23,6 +25,9 @@ const CONFIGS = {
   gap: { table: 'response_gaps', cols: GAP_COLS, chunk: 12, toParams: (id, r) => [ // 7 kolom x 12 baris = 84 parameter (batas D1: 100)
     id, r.channel || null, r.gapMin, r.date || null, r.inDate || null,
     r.session == null ? null : String(r.session), r.iid == null ? null : String(r.iid)
+  ]},
+  post: { table: 'detail_posts', cols: POST_COLS, chunk: 20, toParams: (id, r) => [
+    id, r.channel || null, r.day || null, Number(r.n) || 0
   ]},
   voice: { table: 'voice_records', cols: VOICE_COLS, chunk: 20, toParams: (id, r) => [
     id, r.event || null, r.talktimeMin, r.date || null
@@ -38,6 +43,7 @@ export async function onRequestPost(context) {
       return Response.json({ error: 'period_id, valid kind, and rows[] are required' }, { status: 400 });
     }
     if (kind === 'gap') await ensureGapExtraCols(env);
+    if (kind === 'post') await ensurePostTable(env);
     for (let i = 0; i < rows.length; i += cfg.chunk) {
       const chunk = rows.slice(i, i + cfg.chunk);
       const placeholders = chunk.map(() => '(' + cfg.cols.map(() => '?').join(',') + ')').join(',');

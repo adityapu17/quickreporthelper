@@ -2,6 +2,7 @@
 // Creates (or clears, if it already exists) a period, ready to receive
 // row chunks via /api/periods/chunk.
 import { bumpVersion } from '../../_lib/cache.js';
+import { ensurePostTable } from '../../_lib/post-tbl.js';
 
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -18,6 +19,8 @@ export async function onRequestPost(context) {
       await env.DB.prepare('DELETE FROM tickets WHERE period_id = ?').bind(periodId).run();
       await env.DB.prepare('DELETE FROM response_gaps WHERE period_id = ?').bind(periodId).run();
       await env.DB.prepare('DELETE FROM voice_records WHERE period_id = ?').bind(periodId).run();
+      await ensurePostTable(env);
+      await env.DB.prepare('DELETE FROM detail_posts WHERE period_id = ?').bind(periodId).run();
       await env.DB.prepare('UPDATE periods SET label = ?, row_count = 0 WHERE id = ?')
         .bind(label || null, periodId).run();
     } else {

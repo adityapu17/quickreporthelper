@@ -157,13 +157,7 @@
   </div>
   <div class="header-account">
     <span id="whoami"></span>
-    <div class="bot-helper">
-      <button id="btn-bot" aria-label="Bantuan" title="Bantuan"><img src="/help-icon.png" alt="Bantuan"></button>
-      <div class="bot-bubble" id="bot-bubble">
-        <b>Cara pakai halaman ini</b>
-        Data otomatis diambil dari semua bulan yang sudah tersimpan di database, mulai 27 Nov 2026. Upload bulan berikutnya di menu Monthly, halaman ini ikut bertambah. Tab Interaksi untuk semua interaksi CASN (tidak termasuk channel manual / WhatsApp Group), tab Tiket untuk tiket escalated CASN. Filter tanggal hanya berlaku untuk Top Kategori.
-      </div>
-    </div>
+
     <button id="btn-logout">Logout</button>
   </div>
 </header>
@@ -400,7 +394,6 @@ function dayDrill(day){
     (cats.length ? '<table><tbody>' + cats.map((c, i) => '<tr><td>' + (i + 1) + '.</td><td>' + esc(c.cat) + '</td><td class="num">' + nf(c.n) + '</td><td class="num">' + pct(c.n, total) + '</td></tr>').join('') + '</tbody></table>' : '<span>Tidak ada interaksi CASN pada hari ini.</span>') + '</div>';
 }
 
-
 // ---------------------------------------------------------------- Insight lonjakan interaksi CASN
 function insightCard(){
   return '<div class="card" id="ins-card"><h2>Insight Lonjakan Interaksi CASN <span class="h-sub">kenapa total naik di tanggal tertentu, kategori & channel mana yang mendorong</span></h2><div id="ins-body"></div></div>';
@@ -508,7 +501,6 @@ function catTrendChart(){
     '<div class="legend" style="margin:0 0 6px"><span class="lg"><i style="background:#b8c4d6"></i>Total interaksi CASN</span><span class="lg"><i style="background:#2f6fd0"></i>Kategori terpilih, di depan (angka + % dari total hari itu)</span></div><div class="daychart"><svg data-qr-chart=\"casn-cat\" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.max(W, 520) + '" height="' + H + '" role="img" aria-label="Interaksi CASN per kategori per hari">' + g + bars + lbl + '</svg></div>' +
     '<div class="note">Batang abu (belakang) = total interaksi CASN hari itu, batang biru (depan) = kategori terpilih; angka biru = persentase kategori terhadap total CASN hari itu, di bawahnya jumlahnya. Tanggal dibaca dalam WIB, dihitung dari ' + esc(dmy(data.start)) + '. Label tanggal merah = Sabtu/Minggu.</div>';
 }
-
 
 // ---------------------------------------------------------------- SL (service level) balasan (outbound dibalas <= N menit): Detail Interaction vs Ticketing
 const sla = { channel: 'email', from: '', to: '', h1: 0, h2: 23, limit: 15, res: null, loading: false, err: null, seq: 0 };
@@ -920,9 +912,8 @@ document.addEventListener('click', (e) => {
     $('tab-int').hidden = tb.dataset.tab !== 'int';
     $('tab-tix').hidden = tb.dataset.tab !== 'tix';
   }
-  if (!e.target.closest('.bot-helper')) $('bot-bubble').classList.remove('show');
 });
-$('btn-bot').addEventListener('click', (e) => { e.stopPropagation(); $('bot-bubble').classList.toggle('show'); });
+
 $('btn-logout').addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' });
   window.location.href = '/login';

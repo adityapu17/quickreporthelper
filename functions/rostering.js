@@ -105,7 +105,6 @@ const ROSTERING_HTML = `<!DOCTYPE html>
   .stats-table td{text-align:right; padding:7px 12px; border-bottom:1px solid #f0f3f6; font-variant-numeric:tabular-nums;}
   .stats-table tr.team td{font-weight:700; background:var(--teal-soft); border-bottom:none;}
 
-
   /* Data Karyawan */
   .emp-block{padding:14px 16px 4px;}
   .emp-label{font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-soft); margin-bottom:8px;}
@@ -192,17 +191,7 @@ const ROSTERING_HTML = `<!DOCTYPE html>
   </div>
   <div class="header-account">
     <span id="whoami"></span>
-    <div class="bot-helper">
-      <button id="btn-bot" aria-label="Bantuan" title="Bantuan"><img src="/help-icon.png" alt="Bantuan"></button>
-      <div class="bot-bubble" id="bot-bubble">
-        <b>Cara pakai</b>
-        <div style="margin-top:6px;">1. Pilih <b>Bulan</b> & <b>Tahun</b>, klik <b>Buka Kalender</b></div>
-        <div style="margin-top:3px;">2. Kalender langsung terbuka — edit nama agent & pilih shift per tanggal</div>
-        <div style="margin-top:3px;">3. <b>+ Tambah Agent</b> — pilih grup (Supervisor/EOS/Helpdesk)</div>
-        <div style="margin-top:3px;">4. <b>Isi Weekend (L)</b> otomatis mengisi Sabtu/Minggu</div>
-        <div style="margin-top:3px;">5. <b>Ekspor Excel</b> / <b>Simpan Semua</b> ke database</div>
-      </div>
-    </div>
+
     <button id="btn-logout">Logout</button>
   </div>
 </header>
@@ -343,8 +332,7 @@ const ROSTERING_HTML = `<!DOCTYPE html>
 // Wait for DOM to be fully ready
 document.addEventListener('DOMContentLoaded', () => {
   try {
-    document.getElementById('btn-bot').addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('bot-bubble').classList.toggle('show'); });
-    document.addEventListener('click', (e) => { const b = document.getElementById('bot-bubble'); if (b.classList.contains('show') && !e.target.closest('.bot-helper')) b.classList.remove('show'); });
+
     document.getElementById('btn-logout').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/login'; });
     fetch('/api/me').then(r => r.ok ? r.json() : null).then(d => { if (d && d.email) document.getElementById('whoami').textContent = d.email; }).catch(() => {});
   } catch (err) {
@@ -417,7 +405,6 @@ const PRESET_AGENT_NAMES = [
   'Ahmad Ridwan',
   'Muhammad Panji Dwi Nugroho'
 ];
-
 
 // ============ DATA KARYAWAN (master nama + tim) ============
 let employees = [];
@@ -1553,7 +1540,6 @@ async function deleteManageRoster(id) {
   });
   document.getElementById('empNewName').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('empAddBtn').click(); });
   loadEmployees();
-
 
   // Toolbar buttons
   document.getElementById('autoFillWeekendsBtn').addEventListener('click', () => {

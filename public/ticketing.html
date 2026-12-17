@@ -173,13 +173,7 @@
   </div>
   <div class="header-account">
     <span id="whoami"></span>
-    <div class="bot-helper">
-      <button id="btn-bot" aria-label="Bantuan" title="Bantuan"><img src="/help-icon.png" alt="Bantuan"></button>
-      <div class="bot-bubble" id="bot-bubble">
-        <b>Cara pakai halaman ini</b>
-        Pilih satu atau beberapa bulan (atau Seluruh data) di tab Dashboard. Pilih sub category di dropdown untuk lihat severity, SLA, tiket outstanding, dan top kategori. Tab Search buat cari tiket berdasarkan ID, subject, atau remarks.
-      </div>
-    </div>
+
     <button id="btn-logout">Logout</button>
   </div>
 </header>
@@ -743,8 +737,6 @@ function detailHtml(d){
     '</tbody></table></div></details></div></div>';
 }
 
-document.getElementById('btn-bot').addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('bot-bubble').classList.toggle('show'); });
-document.addEventListener('click', (e) => { if (!e.target.closest('.bot-helper')) document.getElementById('bot-bubble').classList.remove('show'); });
 loadPeriods();
 </script>
 </body>

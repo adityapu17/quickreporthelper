@@ -163,13 +163,7 @@
   </div>
   <div class="header-account">
     <span id="whoami"></span>
-    <div class="bot-helper">
-      <button id="btn-bot" aria-label="Bantuan" title="Bantuan"><img src="/help-icon.png" alt="Bantuan"></button>
-      <div class="bot-bubble" id="bot-bubble">
-        <b>Cara pakai halaman ini</b>
-        Upload 3 file (Ticket, Detail Interaction, Detail Interaction Voice) di kartu Upload Data, lalu konfirmasi bulan &amp; tahunnya sebelum Simpan ke Database. Laporan per channel atau ringkasan otomatis muncul di bawah. Untuk growth, pakai kartu Data Tersimpan: pilih dua bulan dari database lalu Compare.
-      </div>
-    </div>
+
     <button id="btn-logout">Logout</button>
   </div>
 </header>
@@ -402,7 +396,6 @@
 
     <div id="pop-sections" style="max-width:1100px;"></div>
   </div>
-
 
 </div>
 
@@ -2720,14 +2713,7 @@ document.getElementById('btn-capture-mode').addEventListener('click', () => {
 document.getElementById('btn-exit-capture').addEventListener('click', () => {
   document.body.classList.remove('capture-mode');
 });
-document.getElementById('btn-bot').addEventListener('click', (e) => {
-  e.stopPropagation();
-  document.getElementById('bot-bubble').classList.toggle('show');
-});
-document.addEventListener('click', (e) => {
-  const bubble = document.getElementById('bot-bubble');
-  if (bubble.classList.contains('show') && !e.target.closest('.bot-helper')) bubble.classList.remove('show');
-});
+
 </script>
 
 </body>

@@ -1249,7 +1249,7 @@ function dayKeyOf(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padS
 // RT = selisih IN -> OUT (gapMin) dari file Detail Interaction. Kategori diambil dengan menyambungkan
 // session / ID interaksi balasan ke tiket (kolom ID tiket, atau kolom session / id_interaction di file tiket kalau ada).
 const RT_GROUPS = { case: 'Case lengkap', main: 'Main Kategori', product: 'Produk / Sub Kategori', detail: 'Detail Sub Kategori' };
-let rtState = { chan: null, key: null, group: 'case' };
+let rtState = { chan: null, key: null, group: 'case', open: new Set() };
 const rtIdxCache = new WeakMap();
 function normHdr(s){ return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function rtTicketIndex(rows){
@@ -1272,6 +1272,14 @@ function rtCaseLabel(t, group){
   else s = [main, prod, det].filter(Boolean).join(' - ');
   return s || '(tanpa kategori)';
 }
+function rtCompanyRow(o){
+  const list = Array.from(o.co.values()).map(c => ({ ...c, avg: c.sum / c.n })).sort((a, b) => b.avg - a.avg || b.n - a.n);
+  return '<tr><td></td><td colspan="5" style="background:#f8fafb; padding:8px 14px 12px;">' +
+    '<div style="font-size:12px; color:var(--slate-soft); margin-bottom:6px;">Company untuk kategori ini (' + list.length + '), diurutkan dari rata-rata RT tertinggi</div>' +
+    '<table style="width:100%;"><thead><tr><th>Company</th><th class="num">Balasan</th><th class="num">Rata-rata RT (mnt)</th><th class="num">RT Terlama (mnt)</th></tr></thead><tbody>' +
+    list.map(c => '<tr><td>' + popEsc(c.name) + '</td><td class="num">' + c.n + '</td><td class="num"><b>' + c.avg.toFixed(1) + '</b></td><td class="num">' + c.max.toFixed(1) + '</td></tr>').join('') +
+    '</tbody></table></td></tr>';
+}
 function renderRtInsight(){
   const box = document.getElementById('secondary-insight');
   if (!box) return;
@@ -1289,8 +1297,9 @@ function renderRtInsight(){
     const t = (g.session != null && idx.get(String(g.session).trim())) || (g.iid != null && idx.get(String(g.iid).trim())) || null;
     if (t) matched++;
     const label = t ? rtCaseLabel(t, group) : '(tidak terhubung ke tiket)';
-    let o = groups.get(label); if (!o) { o = { label, n: 0, sum: 0, max: 0 }; groups.set(label, o); }
+    let o = groups.get(label); if (!o) { o = { label, n: 0, sum: 0, max: 0, linked: !!t, co: new Map() }; groups.set(label, o); }
     o.n++; o.sum += g.gapMin; if (g.gapMin > o.max) o.max = g.gapMin;
+    if (t){ const cn = (t.company || '').trim() || '(tanpa company)'; let c = o.co.get(cn); if (!c) { c = { name: cn, n: 0, sum: 0, max: 0 }; o.co.set(cn, c); } c.n++; c.sum += g.gapMin; if (g.gapMin > c.max) c.max = g.gapMin; }
   });
   const sel = '<select id="rt-group-select" style="font-size:12.5px; padding:5px 8px; border:1px solid var(--line); border-radius:6px;">' +
     Object.keys(RT_GROUPS).map(k => '<option value="' + k + '"' + (k === group ? ' selected' : '') + '>' + RT_GROUPS[k] + '</option>').join('') + '</select>';
@@ -1313,21 +1322,26 @@ function renderRtInsight(){
       html += '<div style="font-size:12px; color:var(--slate-soft); margin-bottom:8px;">' + matched + ' dari ' + gaps.length + ' balasan berhasil dihubungkan ke tiket.</div>';
     }
     html += '<div style="overflow-x:auto;"><table><thead><tr><th>#</th><th>Kategori</th><th class="num">Balasan</th><th class="num">Rata-rata RT (mnt)</th><th class="num">RT Terlama (mnt)</th><th style="min-width:140px;"></th></tr></thead><tbody>' +
-      list.slice(0, 15).map((o, i) => '<tr><td>' + (i + 1) + '</td><td>' + popEsc(o.label) + '</td><td class="num">' + o.n + '</td><td class="num"><b>' + o.avg.toFixed(1) + '</b></td><td class="num">' + o.max.toFixed(1) + '</td>' +
-        '<td><div style="background:#eef2f5; border-radius:4px; height:10px;"><div style="background:' + (CHANNEL_COLOR[chan] || '#0f7a6b') + '; height:100%; border-radius:4px; width:' + (o.avg / maxAvg * 100).toFixed(1) + '%;"></div></div></td></tr>').join('') +
+      list.slice(0, 15).map((o, i) => '<tr' + (o.linked ? ' class="rt-row" data-l="' + popEsc(o.label) + '" style="cursor:pointer;" title="Klik untuk lihat daftar company"' : '') + '><td>' + (i + 1) + '</td><td>' + (o.linked ? '<span class="rt-caret" style="display:inline-block; width:12px; color:var(--slate-soft);">' + (rtState.open.has(o.label) ? '&#9662;' : '&#9656;') + '</span>' : '') + popEsc(o.label) + '</td><td class="num">' + o.n + '</td><td class="num"><b>' + o.avg.toFixed(1) + '</b></td><td class="num">' + o.max.toFixed(1) + '</td>' +
+        '<td><div style="background:#eef2f5; border-radius:4px; height:10px;"><div style="background:' + (CHANNEL_COLOR[chan] || '#0f7a6b') + '; height:100%; border-radius:4px; width:' + (o.avg / maxAvg * 100).toFixed(1) + '%;"></div></div></td></tr>' + (o.linked && rtState.open.has(o.label) ? rtCompanyRow(o) : '')).join('') +
       '</tbody></table></div>' + (list.length > 15 ? '<div style="font-size:12px; color:var(--slate-soft); margin-top:6px;">Menampilkan 15 teratas dari ' + list.length + ' kategori.</div>' : '');
     box.innerHTML = html + '</div>';
   }
+  box.querySelectorAll('.rt-row').forEach(tr => tr.addEventListener('click', () => {
+    const l = tr.getAttribute('data-l');
+    if (rtState.open.has(l)) rtState.open.delete(l); else rtState.open.add(l);
+    renderRtInsight();
+  }));
   document.getElementById('rt-close').onclick = () => { rtState.key = null; drawRtChart(); renderRtInsight(); };
   const gs = document.getElementById('rt-group-select');
-  if (gs) gs.onchange = () => { rtState.group = gs.value; renderRtInsight(); };
+  if (gs) gs.onchange = () => { rtState.group = gs.value; rtState.open = new Set(); renderRtInsight(); };
 }
 function drawRtChart(){
   const { chan, key } = rtState;
   const items = ((curr.detail && curr.detail[chan]) || []).map(g => ({ date: g.date, value: g.gapMin }));
   const series = computeDailyAverageSeries(items, curr.ticket.periodYear, curr.ticket.periodMonth);
   renderDailyAvgChart(document.getElementById('secondary-chart-container'), series, CHANNEL_COLOR[chan], 1, {
-    selected: key, onPick: (k) => { rtState.key = (rtState.key === k) ? null : k; drawRtChart(); renderRtInsight(); }
+    selected: key, onPick: (k) => { rtState.key = (rtState.key === k) ? null : k; rtState.open = new Set(); drawRtChart(); renderRtInsight(); }
   });
 }
 
@@ -1923,7 +1937,7 @@ function render(){
     const rtItems = ((curr.detail && curr.detail[chan]) || []).map(g => ({ date: g.date, value: g.gapMin }));
     const rtSeries = computeDailyAverageSeries(rtItems, curr.ticket.periodYear, curr.ticket.periodMonth);
     // klik titik/hari di grafik -> insight kategori dengan RT tertinggi di tanggal itu
-    if (rtState.chan !== chan) rtState = { chan, key: null, group: rtState.group };
+    if (rtState.chan !== chan) rtState = { chan, key: null, group: rtState.group, open: new Set() };
     drawRtChart();
     renderRtInsight();
 

@@ -1,5 +1,6 @@
 import { cachedJson, bumpVersion } from '../../../_lib/cache.js';
 import { ensurePostTable } from '../../../_lib/post-tbl.js';
+import { ensureGapExtraCols } from '../../../_lib/gap-cols.js';
 async function handleGet(context) {
   const { env, params } = context;
   const year = Number(params.year), month = Number(params.month);
@@ -7,9 +8,10 @@ async function handleGet(context) {
     .bind(year, month).first();
   if (!period) return Response.json({ error: 'not found' }, { status: 404 });
 
+  await ensureGapExtraCols(env);
   const [ticketsRes, gapsRes, voiceRes] = await Promise.all([
     env.DB.prepare('SELECT * FROM tickets WHERE period_id = ?').bind(period.id).all(),
-    env.DB.prepare('SELECT channel, gap_min, gap_date FROM response_gaps WHERE period_id = ?').bind(period.id).all(),
+    env.DB.prepare('SELECT channel, gap_min, gap_date, in_date, session_id, interaction_id FROM response_gaps WHERE period_id = ?').bind(period.id).all(),
     env.DB.prepare('SELECT event, talktime_min, call_date FROM voice_records WHERE period_id = ?').bind(period.id).all()
   ]);
 
@@ -35,7 +37,7 @@ async function handleGet(context) {
     company: t.company,
     raw: t.raw_json ? JSON.parse(t.raw_json) : {}
   }));
-  const gaps = (gapsRes.results || []).map(g => ({ channel: g.channel, gapMin: g.gap_min, date: g.gap_date }));
+  const gaps = (gapsRes.results || []).map(g => ({ channel: g.channel, gapMin: g.gap_min, date: g.gap_date, inDate: g.in_date || null, session: g.session_id || null, iid: g.interaction_id || null }));
   const voiceRecords = (voiceRes.results || []).map(v => ({ event: v.event, talktimeMin: v.talktime_min, date: v.call_date }));
 
   return Response.json({ year: period.year, month: period.month, label: period.label, rows, gaps, voiceRecords, posts });
@@ -56,4 +58,4 @@ export async function onRequestDelete(context) {
   return Response.json({ ok: true });
 }
 
-export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), 2);
+export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), 3);

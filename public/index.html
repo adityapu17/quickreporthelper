@@ -297,6 +297,7 @@
     <div class="card wide" id="secondary-chart-card">
       <h2 id="secondary-chart-title"></h2>
       <div id="secondary-chart-container"></div>
+      <div id="secondary-insight"></div>
     </div>
 
     <div class="card" id="handling-time-card">
@@ -1178,7 +1179,8 @@ function computeDailyAverageSeries(items, year, month){
   return { days };
 }
 
-function renderDailyAvgChart(container, series, color, decimals){
+function renderDailyAvgChart(container, series, color, decimals, opts){
+  opts = opts || {};
   container.innerHTML = '';
   if (!series || !series.days.length){
     container.innerHTML = '<div style="padding:24px; font-size:13px; color:var(--slate-soft);">Data harian tidak tersedia.</div>';
@@ -1220,16 +1222,113 @@ function renderDailyAvgChart(container, series, color, decimals){
     labels: days.map(d => qrDayLabel(d.date)), numFmt: dec > 0 ? '0.' + '0'.repeat(dec) : '#,##0',
     series: [{ name: 'Rata-rata', type: 'line', color: qrHex(lineColor, '0F7A6B'), values: days.map(d => d.avg) }]
   });
+  let hits = '';
+  if (opts.onPick){
+    const hw = n === 1 ? 40 : innerW / (n - 1);
+    points.forEach(p => {
+      const k = dayKeyOf(p.d.date), sel = k === opts.selected;
+      hits += `<rect class="rt-hit" data-k="${k}" x="${(p.x - hw/2).toFixed(1)}" y="${padTop - 14}" width="${hw.toFixed(1)}" height="${(innerH + 14 + 40).toFixed(1)}" fill="${sel ? lineColor : 'transparent'}" fill-opacity="${sel ? 0.12 : 0}" style="cursor:pointer;"><title>Klik untuk lihat kategori dengan RT tertinggi</title></rect>`;
+    });
+  }
   const svg = `
     <svg data-qr-chart="${qid}" viewBox="0 0 ${chartW + AXIS_PAD_L} ${chartH}" width="100%" style="display:block; max-width:100%;">
       ${yAxisSvg(maxVal, padTop, innerH, chartW + AXIS_PAD_L)}
       <g transform="translate(${AXIS_PAD_L},0)">
+      ${hits}
       <path d="${pathD}" fill="none" stroke="${lineColor}" stroke-width="2"></path>
       ${dots}
       ${labels}
       </g>
     </svg>`;
   container.innerHTML = `<div style="padding:14px 20px 20px; overflow-x:auto;">${svg}</div>`;
+  if (opts.onPick) container.querySelectorAll('.rt-hit').forEach(el => el.addEventListener('click', () => opts.onPick(el.getAttribute('data-k'))));
+}
+function dayKeyOf(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+
+// ---- Insight Response Time harian: kategori dengan RT tertinggi di tanggal yang diklik ----
+// RT = selisih IN -> OUT (gapMin) dari file Detail Interaction. Kategori diambil dengan menyambungkan
+// session / ID interaksi balasan ke tiket (kolom ID tiket, atau kolom session / id_interaction di file tiket kalau ada).
+const RT_GROUPS = { case: 'Case lengkap', main: 'Main Kategori', product: 'Produk / Sub Kategori', detail: 'Detail Sub Kategori' };
+let rtState = { chan: null, key: null, group: 'case' };
+const rtIdxCache = new WeakMap();
+function normHdr(s){ return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function rtTicketIndex(rows){
+  if (rtIdxCache.has(rows)) return rtIdxCache.get(rows);
+  const idHdr = normHdr(getCol('ticket_id'));
+  const linkHdrs = ['sessionid','idsession','idinteraction','interactionid','idinteraksi'];
+  const m = new Map();
+  const add = (k, t) => { if (k === null || k === undefined || k === '') return; const ks = String(k).trim(); if (ks && !m.has(ks)) m.set(ks, t); };
+  rows.forEach(t => {
+    const raw = t.raw || {};
+    Object.keys(raw).forEach(h => { const nh = normHdr(h); if (nh === idHdr || linkHdrs.indexOf(nh) !== -1) add(raw[h], t); });
+  });
+  rtIdxCache.set(rows, m);
+  return m;
+}
+function rtCaseLabel(t, group){
+  const main = t.mainCategory || '', prod = t.subCategoryRaw || '', det = t.detailSubCategory || '';
+  let s;
+  if (group === 'main') s = main; else if (group === 'product') s = prod; else if (group === 'detail') s = det;
+  else s = [main, prod, det].filter(Boolean).join(' - ');
+  return s || '(tanpa kategori)';
+}
+function renderRtInsight(){
+  const box = document.getElementById('secondary-insight');
+  if (!box) return;
+  const { chan, key, group } = rtState;
+  if (!chan || !key || !curr.ticket){ box.innerHTML = ''; return; }
+  const gaps = ((curr.detail && curr.detail[chan]) || []).filter(g => g.date instanceof Date && dayKeyOf(g.date) === key);
+  const monthGaps = ((curr.detail && curr.detail[chan]) || []).filter(g => g.date instanceof Date);
+  const monthAvg = monthGaps.length ? monthGaps.reduce((a, g) => a + g.gapMin, 0) / monthGaps.length : null;
+  const [yy, mm, dd] = key.split('-').map(Number);
+  const dayTxt = DAY_ABBR[new Date(yy, mm - 1, dd).getDay()] + ', ' + formatDateKeyID(key);
+  const idx = rtTicketIndex(curr.ticket.byChannel[chan] || []);
+  const groups = new Map(); let matched = 0, sumAll = 0;
+  gaps.forEach(g => {
+    sumAll += g.gapMin;
+    const t = (g.session != null && idx.get(String(g.session).trim())) || (g.iid != null && idx.get(String(g.iid).trim())) || null;
+    if (t) matched++;
+    const label = t ? rtCaseLabel(t, group) : '(tidak terhubung ke tiket)';
+    let o = groups.get(label); if (!o) { o = { label, n: 0, sum: 0, max: 0 }; groups.set(label, o); }
+    o.n++; o.sum += g.gapMin; if (g.gapMin > o.max) o.max = g.gapMin;
+  });
+  const sel = '<select id="rt-group-select" style="font-size:12.5px; padding:5px 8px; border:1px solid var(--line); border-radius:6px;">' +
+    Object.keys(RT_GROUPS).map(k => '<option value="' + k + '"' + (k === group ? ' selected' : '') + '>' + RT_GROUPS[k] + '</option>').join('') + '</select>';
+  let html = '<div style="padding:4px 20px 20px; border-top:1px solid var(--line);">' +
+    '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:14px 0 8px;">' +
+    '<b style="font-size:13.5px;">Kategori dengan RT tertinggi - ' + popEsc(dayTxt) + '</b>' + sel +
+    '<button type="button" class="btn-mini" id="rt-close">Tutup</button></div>';
+  if (!gaps.length){
+    box.innerHTML = html + '<div style="font-size:13px; color:var(--slate-soft);">Tidak ada data response time di tanggal ini.</div></div>';
+  } else {
+    const list = Array.from(groups.values()).map(o => ({ ...o, avg: o.sum / o.n })).sort((a, b) => b.avg - a.avg || b.n - a.n);
+    const maxAvg = Math.max(...list.map(o => o.avg), 0.01);
+    const dayAvg = sumAll / gaps.length;
+    html += '<div style="font-size:12.5px; color:var(--slate-soft); margin-bottom:10px;">Rata-rata hari ini <b style="color:var(--ink);">' + dayAvg.toFixed(1) + ' menit</b> dari ' + gaps.length + ' balasan' +
+      (monthAvg !== null ? ' (rata-rata periode ' + monthAvg.toFixed(1) + ' menit)' : '') + '. Diurutkan dari rata-rata RT tertinggi; kategori dengan 1-2 balasan bisa bias.</div>';
+    if (!matched){
+      html += '<div style="font-size:12.5px; color:#7a5a12; background:#fff7e6; border:1px solid #f0d9a8; border-radius:8px; padding:8px 12px; margin-bottom:10px;">Belum ada balasan yang bisa dihubungkan ke tiket, jadi kategori belum bisa ditampilkan. ' +
+        (gaps.some(g => g.session != null || g.iid != null) ? 'Session / ID interaksi tidak cocok dengan kolom ID di file tiket.' : 'Data lama belum menyimpan session / ID interaksi: upload ulang file bulan ini lalu simpan ke database.') + '</div>';
+    } else if (matched < gaps.length){
+      html += '<div style="font-size:12px; color:var(--slate-soft); margin-bottom:8px;">' + matched + ' dari ' + gaps.length + ' balasan berhasil dihubungkan ke tiket.</div>';
+    }
+    html += '<div style="overflow-x:auto;"><table><thead><tr><th>#</th><th>Kategori</th><th class="num">Balasan</th><th class="num">Rata-rata RT (mnt)</th><th class="num">RT Terlama (mnt)</th><th style="min-width:140px;"></th></tr></thead><tbody>' +
+      list.slice(0, 15).map((o, i) => '<tr><td>' + (i + 1) + '</td><td>' + popEsc(o.label) + '</td><td class="num">' + o.n + '</td><td class="num"><b>' + o.avg.toFixed(1) + '</b></td><td class="num">' + o.max.toFixed(1) + '</td>' +
+        '<td><div style="background:#eef2f5; border-radius:4px; height:10px;"><div style="background:' + (CHANNEL_COLOR[chan] || '#0f7a6b') + '; height:100%; border-radius:4px; width:' + (o.avg / maxAvg * 100).toFixed(1) + '%;"></div></div></td></tr>').join('') +
+      '</tbody></table></div>' + (list.length > 15 ? '<div style="font-size:12px; color:var(--slate-soft); margin-top:6px;">Menampilkan 15 teratas dari ' + list.length + ' kategori.</div>' : '');
+    box.innerHTML = html + '</div>';
+  }
+  document.getElementById('rt-close').onclick = () => { rtState.key = null; drawRtChart(); renderRtInsight(); };
+  const gs = document.getElementById('rt-group-select');
+  if (gs) gs.onchange = () => { rtState.group = gs.value; renderRtInsight(); };
+}
+function drawRtChart(){
+  const { chan, key } = rtState;
+  const items = ((curr.detail && curr.detail[chan]) || []).map(g => ({ date: g.date, value: g.gapMin }));
+  const series = computeDailyAverageSeries(items, curr.ticket.periodYear, curr.ticket.periodMonth);
+  renderDailyAvgChart(document.getElementById('secondary-chart-container'), series, CHANNEL_COLOR[chan], 1, {
+    selected: key, onPick: (k) => { rtState.key = (rtState.key === k) ? null : k; drawRtChart(); renderRtInsight(); }
+  });
 }
 
 const DAY_ABBR = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -1815,6 +1914,7 @@ function render(){
       .map(r => ({ date: r.date, value: r.talktimeMin * 60 })); // seconds
     const series = computeDailyAverageSeries(voiceItems, curr.ticket.periodYear, curr.ticket.periodMonth);
     renderDailyAvgChart(document.getElementById('secondary-chart-container'), series, CHANNEL_COLOR.voice, 0);
+    rtState.key = null; document.getElementById('secondary-insight').innerHTML = '';
   } else if (chan === 'email' || chan === 'whatsapp'){
     secCard.style.display = '';
     htCard.style.display = '';
@@ -1822,7 +1922,10 @@ function render(){
     document.getElementById('secondary-chart-title').innerHTML = `Response Time Harian <span style="font-weight:400;color:var(--slate-soft);font-size:12px;">${label}</span>`;
     const rtItems = ((curr.detail && curr.detail[chan]) || []).map(g => ({ date: g.date, value: g.gapMin }));
     const rtSeries = computeDailyAverageSeries(rtItems, curr.ticket.periodYear, curr.ticket.periodMonth);
-    renderDailyAvgChart(document.getElementById('secondary-chart-container'), rtSeries, CHANNEL_COLOR[chan], 1);
+    // klik titik/hari di grafik -> insight kategori dengan RT tertinggi di tanggal itu
+    if (rtState.chan !== chan) rtState = { chan, key: null, group: rtState.group };
+    drawRtChart();
+    renderRtInsight();
 
     document.getElementById('ht-channel-label').textContent = label;
     document.getElementById('ht-sample-channel-label').textContent = label;
@@ -2314,7 +2417,7 @@ function rowsToGapsByChannel(gaps, posts){
   const gapsByChannel = {};
   (gaps || []).forEach(g => {
     if (!gapsByChannel[g.channel]) gapsByChannel[g.channel] = [];
-    gapsByChannel[g.channel].push({ gapMin: g.gapMin, date: g.date ? new Date(g.date) : null });
+    gapsByChannel[g.channel].push({ gapMin: g.gapMin, date: g.date ? new Date(g.date) : null, inDate: g.inDate ? new Date(g.inDate) : null, session: g.session || null, iid: g.iid || null });
   });
   const postsIn = {};
   (posts || []).forEach(p => { (postsIn[p.channel] = postsIn[p.channel] || {})[p.day] = p.n; });

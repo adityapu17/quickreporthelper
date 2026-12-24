@@ -3,10 +3,12 @@
 // NVIDIA_API_KEY / ANTHROPIC_API_KEY. Key TIDAK PERNAH dikirim balik ke browser (hanya 4 karakter terakhir).
 export const PROVIDERS = {
   nvidia: { label: 'NVIDIA NIM', model: 'openai/gpt-oss-120b' },
+  openrouter: { label: 'OpenRouter', model: 'openai/gpt-oss-120b:free' },
   anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5' }
 };
 // Model cadangan NVIDIA: dicoba berurutan kalau model yang dipilih sudah dihentikan / tidak ada (katalog NIM sering berganti).
-export const NVIDIA_FALLBACKS = ['openai/gpt-oss-20b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
+export const OPENROUTER_FALLBACKS = ['openai/gpt-oss-20b:free', 'z-ai/glm-4.5-air:free', 'qwen/qwen3-235b-a22b:free'];
+const NVIDIA_FALLBACKS = ['openai/gpt-oss-20b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
 let ensured = null;
 export function ensureSettings(env) {
   if (!ensured) {
@@ -30,32 +32,36 @@ export async function getAiConfig(env) {
   let key = null, provider = null, model = null;
   try { key = await getSetting(env, 'ai_key'); provider = await getSetting(env, 'ai_provider'); model = await getSetting(env, 'ai_model'); } catch (e) { key = null; }
   if (key) {
-    if (!PROVIDERS[provider]) provider = /^nvapi-/.test(key) ? 'nvidia' : 'anthropic';
+    if (!PROVIDERS[provider]) provider = /^nvapi-/.test(key) ? 'nvidia' : /^sk-or-/.test(key) ? 'openrouter' : 'anthropic';
     return { provider, key, model: model || env.QC_MODEL || PROVIDERS[provider].model, source: 'setting' };
   }
   if (env.NVIDIA_API_KEY) return { provider: 'nvidia', key: env.NVIDIA_API_KEY, model: env.QC_MODEL || PROVIDERS.nvidia.model, source: 'env' };
+  if (env.OPENROUTER_API_KEY) return { provider: 'openrouter', key: env.OPENROUTER_API_KEY, model: env.QC_MODEL || PROVIDERS.openrouter.model, source: 'env' };
   if (env.ANTHROPIC_API_KEY) return { provider: 'anthropic', key: env.ANTHROPIC_API_KEY, model: env.QC_MODEL || PROVIDERS.anthropic.model, source: 'env' };
   return null;
 }
 // Panggil model. Lempar Error dengan .status / .code kalau gagal.
 export async function callAi(cfg, system, user, maxTokens) {
   const fail = (provider, msg) => { const e = new Error(provider + ': ' + msg); e.code = 'api_error'; e.status = 502; return e; };
-  if (cfg.provider === 'nvidia') {
+  if (cfg.provider === 'nvidia' || cfg.provider === 'openrouter') {
+    const OR = cfg.provider === 'openrouter';
+    const BASE = OR ? 'https://openrouter.ai/api/v1' : 'https://integrate.api.nvidia.com/v1';
+    const LABEL = OR ? 'OpenRouter API' : 'NVIDIA API';
     const tried = []; const seen = new Set(); let lastErr = null;
     const attempt = async (model) => {
       seen.add(model);
       const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 40000);
       let res, out;
       try {
-        res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        res = await fetch(BASE + '/chat/completions', {
           method: 'POST', signal: ac.signal,
-          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key, 'x-title': 'Intan QC' },
           body: JSON.stringify({ model, temperature: 0.2, max_tokens: Math.max(maxTokens || 3000, 4096), stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
         });
         out = await res.json().catch(() => ({}));
       } catch (e) {
         tried.push(model + ': ' + (e && e.name === 'AbortError' ? 'timeout (>40 detik)' : 'gagal terhubung'));
-        lastErr = fail('NVIDIA API', tried.join(' | '));
+        lastErr = fail(LABEL, tried.join(' | '));
         return null;
       } finally { clearTimeout(to); }
       if (res.ok) {
@@ -63,30 +69,30 @@ export async function callAi(cfg, system, user, maxTokens) {
         const text = String(msg && msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
         if (text) return { text, model: out.model || model };
         tried.push(model + ': jawaban kosong' + (ch.finish_reason ? ' (finish_reason=' + ch.finish_reason + (msg && msg.reasoning_content ? ', model sempat "berpikir" tapi kehabisan token' : '') + ')' : ''));
-        lastErr = fail('NVIDIA API', tried.join(' | '));
+        lastErr = fail(LABEL, tried.join(' | '));
         return null;
       }
       const msg = (out.error && out.error.message) || out.detail || out.title || res.status;
       tried.push(model + ': ' + res.status + ' ' + String(msg).slice(0, 140));
-      lastErr = fail('NVIDIA API', tried.join(' | '));
+      lastErr = fail(LABEL, tried.join(' | '));
       // key salah / rate limit / akses ditolak: jangan ganti model
-      if (res.status === 401 || res.status === 403 || res.status === 429) throw lastErr;
+      if (res.status === 401 || res.status === 403 || (res.status === 429 && !OR)) throw lastErr; // OpenRouter: limit per model gratis, coba model lain
       return null; // 404/410/5xx/524/dll: model bermasalah, lanjut ke berikutnya
     };
-    for (const model of [cfg.model].concat(NVIDIA_FALLBACKS)) {
+    for (const model of [cfg.model].concat(OR ? OPENROUTER_FALLBACKS : NVIDIA_FALLBACKS)) {
       if (seen.has(model)) continue;
       const r = await attempt(model); if (r) return r;
     }
     // Semua model bawaan gagal: ambil daftar model yang SEDANG tersedia dari NVIDIA dan coba beberapa.
     try {
-      const lr = await fetch('https://integrate.api.nvidia.com/v1/models', { headers: { authorization: 'Bearer ' + cfg.key } });
+      const lr = await fetch(BASE + '/models', { headers: { authorization: 'Bearer ' + cfg.key } });
       const ids = ((await lr.json().catch(() => ({}))).data || []).map(m => m.id).filter(Boolean);
       const bad = /embed|guard|reward|rerank|safety|clip|parse|retriev|cosmos|riva|image|video|ocr|calib|vl\b|-vl|vision|nv-|bge|arctic|nemoretriever|translate|asr|tts|detect|code-?llama|starcoder|gliner|pii/i;
       const rank = id => { const t = [/gpt-oss/, /glm/, /minimax/, /nemotron.*(super|ultra|lightning)/, /deepseek/, /qwen/, /llama/, /mistral/, /laguna/]; const i = t.findIndex(r => r.test(id)); return i < 0 ? 99 : i; };
-      const cands = ids.filter(id => !seen.has(id) && !bad.test(id)).sort((a, b) => rank(a) - rank(b)).slice(0, 5);
+      const cands = ids.filter(id => !seen.has(id) && !bad.test(id) && (!OR || /:free$/.test(id))).sort((a, b) => rank(a) - rank(b)).slice(0, 5);
       for (const model of cands) { const r = await attempt(model); if (r) return r; }
     } catch (e) { if (e && e.code === 'api_error') throw e; }
-    throw lastErr || fail('NVIDIA API', 'tidak ada model yang bisa dipakai');
+    throw lastErr || fail(LABEL, 'tidak ada model yang bisa dipakai');
   }
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',

@@ -88,7 +88,7 @@
     <div class="field-row"><div class="field-label">API Key<span class="key" id="keyInfo">belum diisi</span></div>
       <input type="password" id="apikey" autocomplete="off" placeholder="tempel API key baru (kosongkan = tidak diubah)"></div>
     <div class="field-row"><div class="field-label">Model (opsional)<span class="key" id="modelHint"></span></div>
-      <input type="text" id="model" placeholder="kosong = model default"></div>
+      <input type="text" id="model" list="modelList" placeholder="kosong = model default"><datalist id="modelList"><option value="deepseek-ai/deepseek-v4.1-flash"><option value="nvidia/nemotron-3-ultra-550b-a55b"><option value="nvidia/nemotron-3.5-lightning-30b-a3b"><option value="claude-sonnet-5-5"></datalist></div>
   </div>
   <div class="save-bar">
     <button class="primary" id="btn-save">Simpan</button>

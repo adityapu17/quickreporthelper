@@ -2,9 +2,12 @@
 // Sumber (urutan): pengaturan di menu Setting > API Key (tabel app_settings), lalu secret env
 // NVIDIA_API_KEY / ANTHROPIC_API_KEY. Key TIDAK PERNAH dikirim balik ke browser (hanya 4 karakter terakhir).
 export const PROVIDERS = {
-  nvidia: { label: 'NVIDIA NIM', model: 'meta/llama-3.3-70b-instruct' },
+  nvidia: { label: 'NVIDIA NIM', model: 'deepseek-ai/deepseek-v4.1-flash' },
   anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5' }
 };
+// Model cadangan NVIDIA: dicoba berurutan kalau model yang dipilih sudah dihentikan / tidak ada (katalog NIM sering berganti).
+export const NVIDIA_FALLBACKS = ['deepseek-ai/deepseek-v4.1-flash', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
+const MODEL_GONE = /end of life|no longer available|not found|does not exist|unknown model|deprecated|not supported|404/i;
 let ensured = null;
 export function ensureSettings(env) {
   if (!ensured) {
@@ -39,15 +42,27 @@ export async function getAiConfig(env) {
 export async function callAi(cfg, system, user, maxTokens) {
   const fail = (provider, msg) => { const e = new Error(provider + ': ' + msg); e.code = 'api_error'; e.status = 502; return e; };
   if (cfg.provider === 'nvidia') {
-    const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
-      body: JSON.stringify({ model: cfg.model, temperature: 0.2, max_tokens: maxTokens || 3000, stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw fail('NVIDIA API', (out.error && out.error.message) || out.detail || out.title || res.status);
-    const msg = ((out.choices || [])[0] || {}).message;
-    return { text: String(msg && msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, ''), model: out.model || cfg.model };
+    const models = [cfg.model].concat(NVIDIA_FALLBACKS.filter(m => m !== cfg.model));
+    let lastErr = null;
+    for (const model of models) {
+      const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
+        body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxTokens || 3000, stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
+      });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const msg = ((out.choices || [])[0] || {}).message;
+        const text = String(msg && msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        if (text) return { text, model: out.model || model };
+        lastErr = fail('NVIDIA API', 'model ' + model + ' mengembalikan jawaban kosong');
+        continue;
+      }
+      const msg = (out.error && out.error.message) || out.detail || out.title || res.status;
+      lastErr = fail('NVIDIA API', msg);
+      if (!(res.status === 404 || MODEL_GONE.test(String(msg)))) throw lastErr; // masalah lain (key salah, rate limit): jangan ganti model
+    }
+    throw lastErr;
   }
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',

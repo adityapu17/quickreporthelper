@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QC Sampler — Intan</title>
+<title>QC — Intan</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="/qc-lib.js"></script>
@@ -121,6 +121,27 @@
   tbody td.mono{ font-family:var(--mono); }
   .empty-note{ padding:22px; text-align:center; color:var(--slate-soft); font-size:13px; }
 
+  .tab-bar{ display:flex; gap:6px; margin-bottom:18px; border-bottom:1px solid var(--line); }
+  .tab-btn{ font-family:var(--sans); font-size:14px; font-weight:700; border:none; background:none; color:var(--slate-soft); padding:10px 18px; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-1px; }
+  .tab-btn:hover{ color:var(--ink); }
+  .tab-btn.active{ color:var(--teal); border-bottom-color:var(--teal); }
+  .tap-form{ display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+  .tap-f{ display:flex; flex-direction:column; gap:4px; font-size:11.5px; font-weight:600; color:var(--slate-soft); }
+  .tap-f input, .tap-f select{ font-family:var(--sans); font-size:13.5px; padding:8px 11px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--ink); }
+  .tap-grow{ flex:1 1 240px; }
+  .tap-item{ border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; }
+  .tap-item .top{ display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:flex-start; }
+  .tap-item .when{ font-family:var(--mono); font-size:13px; font-weight:700; }
+  .tap-item .cat{ font-size:13px; margin-top:4px; }
+  .tap-item .meta{ font-size:12px; color:var(--slate-soft); margin-top:4px; line-height:1.6; }
+  .tap-item .acts{ display:flex; gap:6px; flex-wrap:wrap; }
+  .tap-item .acts button{ font-family:var(--sans); font-size:12px; font-weight:600; padding:6px 11px; border-radius:7px; border:1px solid var(--line); background:#fff; color:var(--slate); cursor:pointer; }
+  .tap-item .acts button.pri{ background:var(--teal); border-color:var(--teal); color:#fff; }
+  .tap-item details{ margin-top:8px; font-size:12px; }
+  .tap-item details summary{ cursor:pointer; color:var(--slate-soft); font-weight:600; }
+  .tap-item .kv{ display:grid; grid-template-columns:minmax(120px,200px) 1fr; gap:3px 12px; margin-top:8px; }
+  .tap-item .kv span:nth-child(odd){ color:var(--slate-soft); }
+  .chan-chip{ display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--teal-soft); color:var(--teal); margin-right:6px; text-transform:capitalize; }
   .toast{ position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:#fff;
     padding:10px 18px; border-radius:8px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .2s ease, transform .2s ease; z-index:50; }
   .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
@@ -132,7 +153,7 @@
 
 <header>
   <div>
-    <h1>QC Sampler</h1>
+    <h1>QC</h1>
   </div>
   <div class="header-account">
     <span id="whoami"></span>
@@ -142,6 +163,12 @@
 </header>
 
 <div class="wrap">
+  <div class="tab-bar" id="qcTabs">
+    <button type="button" class="tab-btn active" data-tab="sampler">Sampler</button>
+    <button type="button" class="tab-btn" data-tab="tapping">Tapping</button>
+  </div>
+
+  <div id="tab-sampler">
   <div class="card" id="card-source">
     <h2><span class="step">01</span>Sumber Data</h2>
     <div class="body">
@@ -248,7 +275,98 @@
       </div>
     </div>
   </div>
+  </div><!-- /tab-sampler -->
+
+  <div id="tab-tapping" style="display:none;">
+    <div class="card">
+      <h2><span class="step">01</span>Cari Interaksi Customer</h2>
+      <div class="body">
+        <p class="note">Masukkan nomor HP atau email customer dan agent yang mau di-tapping. Hasilnya daftar interaksi customer itu dengan agent tersebut, dari yang terbaru.</p>
+        <div class="tap-form">
+          <label class="tap-f tap-grow">No HP / Email customer
+            <input type="text" id="tapQ" placeholder="mis. 0812xxxxxxx atau nama@email.com" autocomplete="off">
+          </label>
+          <label class="tap-f tap-grow">Agent
+            <input type="text" id="tapAgent" list="tapAgents" placeholder="Ketik / pilih nama agent (kosong = semua agent)" autocomplete="off">
+            <datalist id="tapAgents"></datalist>
+          </label>
+          <label class="tap-f">Cari di
+            <select id="tapMonths">
+              <option value="3">3 bulan terakhir</option>
+              <option value="6">6 bulan terakhir</option>
+              <option value="12">12 bulan terakhir</option>
+              <option value="0">Semua bulan</option>
+            </select>
+          </label>
+          <button class="primary" id="btnTapSearch" type="button">Cari</button>
+        </div>
+        <div class="error-box" id="tapError" style="display:none;"></div>
+      </div>
+    </div>
+
+    <div class="card" id="tapResultCard" style="display:none;">
+      <h2><span class="step">02</span>Daftar Interaksi</h2>
+      <div class="body">
+        <div class="toolbar">
+          <div class="toolbar-left" id="tapSummary"></div>
+        </div>
+        <div id="tapNote"></div>
+        <div id="tapList"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">03</span>Template Prompt QA</h2>
+      <div class="body">
+        <p class="note">Dipakai oleh tombol <b>Copy Prompt QA</b>: template ini + data interaksi, lalu kamu paste ke Claude bersama screenshot / isi percakapan Omnix. Boleh diubah, tersimpan di browser ini.</p>
+        <details>
+          <summary style="cursor:pointer; font-size:13px; font-weight:600; color:var(--slate);">Lihat / ubah template</summary>
+          <textarea id="tapPrompt" rows="18" style="width:100%; margin-top:10px; font-family:var(--mono); font-size:12px; border:1px solid var(--line); border-radius:8px; padding:10px;"></textarea>
+          <div style="margin-top:8px; display:flex; gap:8px;">
+            <button class="ghost" id="btnPromptReset" type="button">Kembalikan ke default</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div><!-- /tab-tapping -->
 </div>
+<script type="text/plain" id="tapPromptDefault">Kamu adalah seorang Quality Assurance (QA) Evaluator Contact Center PERURI DIGITAL. Tugasmu adalah menganalisis dan menilai kualitas respons agen pada layar Omnix berdasarkan data interaksi (Email/Chat) yang dikirimkan/ditampilkan.
+
+Setiap kali aku mengirimkan gambar/screenshot atau mengetik huruf "d", kamu HARUS LANGSUNG menerbitkan hasil evaluasi dengan FORMAT PERSIS seperti struktur di bawah ini:
+
+Berikut adalah hasil evaluasi kualitas respons agen ([Nama Akun Sistem Agent] / nama *signature*: [Nama Signature Agen]) berdasarkan data interaksi yang tampil di layar Omnix kamu saat ini (pelanggan: [Nama Pelanggan] / [Email/Kontak Pelanggan] via [Channel]) per tanggal [Tanggal Interaksi]:
+
+---
+
+### ## Hasil Evaluasi Kualitas Respons Agen
+
+* Greeting `[✔️ Sesuai / ❌ Tidak Sesuai]`
+* *Analisis:* [Jelaskan jam email masuk, jam reply agen, jeda waktu sampai reply(max 15 menit), dan kalimat greeting resmi yang digunakan].
+* Menyapa Nama Pelanggan `[✔️ Sesuai / ❌ Tidak Sesuai]`
+* *Analisis:* [Evaluasi apakah agen menyebutkan nama spesifik pelanggan di belakang "Bapak/Ibu". Jika hanya "Bapak/Ibu" tanpa nama, berikan nilai ❌ Tidak Sesuai].
+* Bahasa & Penulisan `[✔️ Sesuai / ❌ Tidak Sesuai]`
+* *Analisis:* [Evaluasi kesopanan, tata bahasa, typo, kerapian penulisan detail/nomor tiket, serta kesesuaian/perbedaan antara Nama Akun Sistem Agen vs Nama Signature Agen].
+* Probing & Solusi `[✔️ Sangat Baik & Solutif / ❌ Tidak Sesuai]`
+* *Analisis:* [Jelaskan kendala/permintaan pelanggan, agent berusaha menggali informasi tentang kendala customer atau menanyakan data, serta apakah solusi/jawaban/nomor tiket yang diberikan agen sudah tepat sasaran].
+* Active Listening & Alignment `[✔️ Sangat Baik / ❌ Tidak Sesuai]`
+* *Analisis:* [Evaluasi apakah agen fokus dan menyimak konteks kendala/dokumen yang dikirimkan pelanggan secara presisi].
+* Empati `[✔️ Sesuai / ❌ Tidak Sesuai / — Tidak Berlaku (N/A)]`
+* *Analisis:* [Evaluasi kalimat empati jika pelanggan mengalami kendala/kesulitan, atau beri N/A jika hanya konfirmasi layanan administratif/tiket].
+* Closing & Response Time `[✔️ Sangat Cepat & Responsif / ❌ Tidak Sesuai]`
+* *Analisis:* [Evaluasi kerapian penutup email, jabarkan rincian waktu: Email masuk (HH:MM:SS), Pickup (HH:MM:SS), Balasan dikirim (HH:MM), End Session (HH:MM:SS), serta hitung Total Waktu Penanganan].
+
+---
+
+> Rekomendasi Utama untuk Agen:
+> 1. [Poin Evaluasi Kritis/Wajib Perbaikan]: [Misal: penulisan nama pelanggan atau keselarasan signature].
+> 2. [Poin Apresiasi/Keunggulan]: [Misal: kecepatan penanganan handling time, ketepatan pembuatan tiket, dll].
+
+---
+ATURAN UTAMA:
+1. Langsung berikan hasil evaluasi tanpa kalimat pembuka basa-basi.
+2. Tanggal evaluasi mengacu pada tanggal kejadian di log interaksi.
+3. Selalu periksa apakah nama pelanggan dipanggil secara spesifik (Aturan QA: Sapaan "Bapak/Ibu [Nama]" bernilai ✔️, sedangkan "Bapak/Ibu" saja bernilai ❌).
+4. Nama Signature agent tidak harus sama dengan nama asli</script>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -549,6 +667,131 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
   const ok = await QcLib.copyRowsToClipboard(null, rows);
   toast(ok ? 'Tersalin — siap paste ke Excel' : 'Gagal menyalin, coba lagi', !ok);
 });
+
+// ================= TAB: SAMPLER / TAPPING =================
+(function(){
+  const tabs = document.querySelectorAll('#qcTabs .tab-btn');
+  function showTab(name){
+    if (name !== 'tapping') name = 'sampler';
+    tabs.forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    document.getElementById('tab-sampler').style.display = name === 'sampler' ? '' : 'none';
+    document.getElementById('tab-tapping').style.display = name === 'tapping' ? '' : 'none';
+    try { history.replaceState(null, '', name === 'tapping' ? '#tapping' : location.pathname + location.search); } catch (e) {}
+    if (name === 'tapping') loadTapAgents();
+  }
+  tabs.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  showTab(location.hash === '#tapping' ? 'tapping' : 'sampler');
+
+  // ---------- template prompt ----------
+  const PROMPT_KEY = 'qc_tap_prompt_v1';
+  const defPrompt = document.getElementById('tapPromptDefault').textContent.trim();
+  const ta = document.getElementById('tapPrompt');
+  try { ta.value = localStorage.getItem(PROMPT_KEY) || defPrompt; } catch (e) { ta.value = defPrompt; }
+  ta.addEventListener('input', () => { try { localStorage.setItem(PROMPT_KEY, ta.value); } catch (e) {} });
+  document.getElementById('btnPromptReset').addEventListener('click', () => {
+    ta.value = defPrompt; try { localStorage.removeItem(PROMPT_KEY); } catch (e) {}
+    toast('Template dikembalikan ke default');
+  });
+
+  // ---------- daftar agent (autocomplete) ----------
+  let agentsLoaded = false;
+  async function loadTapAgents(){
+    if (agentsLoaded) return; agentsLoaded = true;
+    try {
+      const r = await fetch('/api/productivity'); if (!r.ok) return;
+      const d = await r.json();
+      const names = Array.from(new Set((d.rows || []).map(x => x.agent))).filter(n => n && n !== '(tanpa nama)').sort((a, b) => a.localeCompare(b));
+      document.getElementById('tapAgents').innerHTML = names.map(n => '<option value="' + esc(n) + '"></option>').join('');
+    } catch (e) { /* autocomplete opsional */ }
+  }
+
+  // ---------- pencarian ----------
+  let TAP = [];
+  const $ = id => document.getElementById(id);
+  const CAT = it => [it.mainCategory, it.product, it.detail].filter(Boolean).join(' - ') || '(tanpa kategori)';
+  function hms(t){ return t ? String(t).slice(11, 19) : '-'; }
+  function dayOf(t){ return t ? String(t).slice(0, 10) : '-'; }
+  function dayName(t){ if (!t) return ''; const d = new Date(String(t).slice(0, 10) + 'T00:00:00Z'); return ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][d.getUTCDay()]; }
+
+  async function doSearch(){
+    const q = $('tapQ').value.trim(), agent = $('tapAgent').value.trim(), months = $('tapMonths').value;
+    const err = $('tapError'); err.style.display = 'none';
+    if (!q){ err.textContent = 'Isi nomor HP atau email customer dulu.'; err.style.display = 'block'; return; }
+    const btn = $('btnTapSearch'); btn.disabled = true; btn.classList.add('loading');
+    try {
+      const r = await fetch('/api/qc-tap?q=' + encodeURIComponent(q) + '&agent=' + encodeURIComponent(agent) + '&months=' + months);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
+      TAP = d.matches || [];
+      renderTap(d, q, agent);
+    } catch (e) {
+      err.textContent = 'Gagal mencari: ' + e.message; err.style.display = 'block';
+      $('tapResultCard').style.display = 'none';
+    } finally { btn.disabled = false; btn.classList.remove('loading'); }
+  }
+
+  function renderTap(d, q, agent){
+    $('tapResultCard').style.display = '';
+    $('tapSummary').innerHTML = '<b>' + esc(d.total) + '</b> interaksi' + (agent ? ' dengan agent <b>' + esc(agent) + '</b>' : '') + ' untuk <b>' + esc(q) + '</b>' +
+      (d.total > TAP.length ? ' <span class="badge">menampilkan ' + TAP.length + ' terbaru</span>' : '');
+    let note = '';
+    if (d.noAgentCol) note += '<div class="warning-box">Kolom Created By Name tidak ditemukan di data tiket, jadi nama agent tidak bisa dipakai untuk menyaring.</div>';
+    if (!d.total && d.scanned) note += '<div class="warning-box">Ada ' + esc(d.scanned) + ' interaksi untuk kontak ini, tapi tidak ada yang cocok dengan agent "' + esc(agent) + '". Coba ketik sebagian nama saja, atau kosongkan agent.</div>';
+    $('tapNote').innerHTML = note;
+    if (!TAP.length){
+      $('tapList').innerHTML = '<div class="empty-note">' + (d.scanned ? 'Tidak ada interaksi yang cocok.' : 'Tidak ada interaksi untuk kontak ini di rentang bulan yang dipilih.') + '</div>';
+      return;
+    }
+    $('tapList').innerHTML = TAP.map((it, i) => {
+      const rep = (it.replies || []).map((r, j) => (j + 1) + '. masuk ' + hms(r.in) + ' → balas ' + hms(r.out) + (r.gapMin != null ? ' (jeda ' + r.gapMin + ' mnt)' : '')).join('<br>');
+      const kv = (it.fields || []).map(f => '<span>' + esc(f[0]) + '</span><span>' + esc(f[1]) + '</span>').join('');
+      return '<div class="tap-item">' +
+        '<div class="top"><div><div class="when">' + esc(dayName(it.start || it.open)) + ', ' + esc(dayOf(it.start || it.open)) + ' &middot; ' + esc(hms(it.start || it.open)) + '</div>' +
+        '<div class="cat"><span class="chan-chip">' + esc(it.channel) + '</span>' + esc(CAT(it)) + '</div></div>' +
+        '<div class="acts"><button class="pri" data-i="' + i + '" data-act="prompt" type="button">Copy Prompt QA</button><button data-i="' + i + '" data-act="data" type="button">Copy Data</button></div></div>' +
+        '<div class="meta">Agent: <b>' + esc(it.agent || '(tanpa nama)') + '</b>' + (it.customerName ? ' &middot; Customer: ' + esc(it.customerName) : '') + (it.company ? ' &middot; ' + esc(it.company) : '') + '<br>' +
+        'Masuk ' + esc(hms(it.start)) + ' &middot; Pickup ' + esc(hms(it.open)) + ' &middot; End ' + esc(hms(it.end)) +
+        (rep ? '<br>' + rep : '') + '</div>' +
+        (kv ? '<details><summary>Semua kolom interaksi</summary><div class="kv">' + kv + '</div></details>' : '') + '</div>';
+    }).join('');
+  }
+
+  // ---------- teks yang disalin ----------
+  function dataBlock(it){
+    const L = [];
+    L.push('=== DATA INTERAKSI (dari database Intan) ===');
+    L.push('Nama Akun Sistem Agent: ' + (it.agent || '-'));
+    L.push('Pelanggan: ' + [it.customerName, it.email, it.phone].filter(Boolean).join(' / ') + ' via ' + it.channel);
+    L.push('Tanggal Interaksi: ' + dayOf(it.start || it.open) + ' (' + dayName(it.start || it.open) + ')');
+    L.push('Interaksi masuk: ' + (it.start || '-'));
+    L.push('Pickup: ' + (it.open || '-'));
+    L.push('End Session: ' + (it.end || '-'));
+    L.push('Kategori: ' + CAT(it));
+    if (it.company) L.push('Company: ' + it.company);
+    (it.replies || []).forEach((r, j) => L.push('Balasan agent ' + (j + 1) + ': pesan masuk ' + (r.in || '-') + ', dibalas ' + (r.out || '-') + (r.gapMin != null ? ', jeda ' + r.gapMin + ' menit' : '')));
+    const skip = /^(created.?by|agent)/i;
+    const extra = (it.fields || []).filter(f => !skip.test(f[0].replace(/[^a-z]/gi, '')));
+    if (extra.length){ L.push('--- Kolom lain pada tiket ---'); extra.forEach(f => L.push(f[0] + ': ' + f[1])); }
+    L.push('Catatan: isi percakapan tidak ada di data ini, lampirkan screenshot / teks percakapan dari Omnix.');
+    return L.join('\n');
+  }
+  async function copyText(t){
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    try {
+      const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(x); x.select(); const ok = document.execCommand('copy'); document.body.removeChild(x); return ok;
+    } catch (e) { return false; }
+  }
+  $('tapList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const it = TAP[Number(b.dataset.i)]; if (!it) return;
+    const text = b.dataset.act === 'prompt' ? ta.value.trim() + '\n\n' + dataBlock(it) + '\n\nd' : dataBlock(it);
+    const ok = await copyText(text);
+    toast(ok ? (b.dataset.act === 'prompt' ? 'Prompt QA + data tersalin' : 'Data interaksi tersalin') : 'Gagal menyalin', !ok);
+  });
+  $('btnTapSearch').addEventListener('click', doSearch);
+  ['tapQ', 'tapAgent'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); }));
+})();
 </script>
 </body>
 </html>

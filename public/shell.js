@@ -24,7 +24,7 @@
     { key: 'daily',   href: '/daily',      label: 'Daily Report Interaction' },
     { key: 'ticketing', href: '/ticketing', label: 'Ticketing' },
     { key: 'casn',    href: '/casn',       label: 'CASN' },
-    { key: 'qc',     href: '/qc-sampler', label: 'QC Sampler' },
+    { key: 'qc',     href: '/qc-sampler', label: 'QC' },
     { key: 'productivity', href: '/productivity', label: 'Productivity' },
     { key: 'rostering', href: '/rostering', label: 'Rostering' },
     { key: 'setting', href: '/config', label: 'Setting' }

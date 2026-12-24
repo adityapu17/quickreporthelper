@@ -949,7 +949,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
         const res = d.result; res.criteria.forEach(c => { c.pass = passOf(c.verdict); });
         out = res;
       } else {
-        out = ruleEval(o); out.aiError = d.code === 'no_key' ? 'AI belum aktif: NVIDIA_API_KEY (atau ANTHROPIC_API_KEY) belum di-set di Cloudflare Pages, jadi hanya poin berbasis aturan yang dinilai.' : (d.error || ('Error ' + r.status));
+        out = ruleEval(o); out.aiError = d.code === 'no_key' ? 'AI belum aktif: API key belum diisi (menu Setting > API Key), jadi hanya poin berbasis aturan yang dinilai.' : (d.error || ('Error ' + r.status));
       }
     } catch (e) { out = ruleEval(o); out.aiError = 'Gagal memanggil AI: ' + e.message; }
     if (!out.aiError) evalCache.set(ck, out);

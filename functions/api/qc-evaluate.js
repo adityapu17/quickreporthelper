@@ -1,11 +1,10 @@
 // POST /api/qc-evaluate  body: { template, data }
-// QC Tapping: menilai satu interaksi (data + transkrip percakapan) memakai Claude sesuai template QA.
-// Penyedia AI (pilih salah satu, simpan sebagai Secret di Cloudflare Pages > Settings > Environment variables):
-//   NVIDIA_API_KEY     -> NVIDIA NIM (OpenAI-compatible), default model meta/llama-3.3-70b-instruct
-//   ANTHROPIC_API_KEY  -> Anthropic, default model claude-sonnet-5-5
-// Kalau dua-duanya ada, NVIDIA yang dipakai. Opsional: QC_MODEL untuk mengganti model penyedia yang aktif.
-// JANGAN menulis API key di kode / repo.
-// Isi percakapan HANYA dikirim ke Anthropic untuk penilaian ini; tidak disimpan di database Intan.
+// QC Tapping: menilai satu interaksi (data + transkrip percakapan) memakai AI sesuai template QA.
+// Penyedia & API key diatur di menu Setting > API Key (functions/_lib/ai-config.js); fallback ke secret env
+// NVIDIA_API_KEY / ANTHROPIC_API_KEY. JANGAN menulis API key di kode / repo.
+// Isi percakapan HANYA dikirim ke penyedia AI untuk penilaian ini; tidak disimpan di database Intan.
+import { getAiConfig, callAi } from '../_lib/ai-config.js';
+
 const MAX_DATA = 60000, MAX_TEMPLATE = 12000;
 const KEYS = ['greeting', 'nama_pelanggan', 'bahasa', 'probing', 'listening', 'empati', 'closing_rt'];
 
@@ -43,8 +42,9 @@ function parseJson(t) {
 export async function onRequestPost(context) {
   const { env, request } = context;
   try {
-    if (!env.NVIDIA_API_KEY && !env.ANTHROPIC_API_KEY) {
-      return Response.json({ error: 'API key AI belum di-set di Cloudflare Pages (NVIDIA_API_KEY atau ANTHROPIC_API_KEY).', code: 'no_key' }, { status: 503 });
+    const cfg = await getAiConfig(env);
+    if (!cfg) {
+      return Response.json({ error: 'API key AI belum diisi (menu Setting > API Key).', code: 'no_key' }, { status: 503 });
     }
     let body;
     try { body = await request.json(); } catch (e) { return Response.json({ error: 'Body bukan JSON.' }, { status: 400 }); }
@@ -53,38 +53,8 @@ export async function onRequestPost(context) {
     if (!data.trim()) return Response.json({ error: 'Data interaksi kosong.' }, { status: 400 });
     if (data.length > MAX_DATA) return Response.json({ error: 'Percakapan terlalu panjang untuk dinilai (' + data.length + ' karakter).' }, { status: 413 });
 
-    const system = template + FORMAT, user = data + '\n\nd';
-    let text, model;
-    if (env.NVIDIA_API_KEY) {
-      const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.NVIDIA_API_KEY },
-        body: JSON.stringify({
-          model: env.QC_MODEL || 'meta/llama-3.3-70b-instruct',
-          temperature: 0.2, max_tokens: 3000, stream: false,
-          messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
-        })
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = (out.error && out.error.message) || out.detail || out.title || res.status;
-        return Response.json({ error: 'NVIDIA API: ' + msg, code: 'api_error' }, { status: 502 });
-      }
-      model = out.model || null;
-      text = String(((out.choices || [])[0] || {}).message ? out.choices[0].message.content : '').replace(/<think>[\s\S]*?<\/think>/g, '');
-    } else {
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: env.QC_MODEL || 'claude-sonnet-5-5', max_tokens: 3000, system, messages: [{ role: 'user', content: user }] })
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        return Response.json({ error: 'Anthropic API: ' + ((out.error && out.error.message) || res.status), code: 'api_error' }, { status: 502 });
-      }
-      model = out.model || null;
-      text = (out.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
-    }
+    const ai = await callAi(cfg, template + FORMAT, data + '\n\nd', 3000);
+    const text = ai.text, model = ai.model;
     const result = parseJson(text);
     const byKey = {}; (result.criteria || []).forEach(c => { if (c && c.key) byKey[c.key] = c; });
     const missing = KEYS.filter(k => !byKey[k]);
@@ -93,6 +63,6 @@ export async function onRequestPost(context) {
     result.recommendations = Array.isArray(result.recommendations) ? result.recommendations.map(String) : [];
     return Response.json({ result, model });
   } catch (err) {
-    return Response.json({ error: err.message || String(err) }, { status: 500 });
+    return Response.json({ error: err.message || String(err), code: err.code }, { status: err.status || 500 });
   }
 }

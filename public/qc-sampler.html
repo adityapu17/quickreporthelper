@@ -302,7 +302,7 @@
     <div class="card">
       <h2><span class="step">01</span>Upload Detail Interaction</h2>
       <div class="body">
-        <p class="note">Upload file <b>Detail Interaction</b> mentah (kolom <code>session_id</code>, <code>action_type</code>, <code>date_received</code>, <code>message</code>, <code>from_id</code>, <code>response_time</code>). Diproses di browser, tidak masuk database.</p>
+        <p class="note">Upload file <b>Detail Interaction</b> mentah (kolom <code>session_id</code>, <code>action_type</code>, <code>date_received</code>, <code>message</code>, <code>from_id</code>, <code>response_time</code>). Pencarian dilakukan langsung di file ini, diproses di browser dan tidak masuk database.</p>
         <label class="dropzone" id="tapDrop" style="padding:20px;">
           <div class="main" id="tapDropMain">Klik atau drop file Detail Interaction di sini</div>
           <div class="sub">.xlsx / .xls / .csv</div>
@@ -313,19 +313,11 @@
     </div>
 
     <div class="card">
-      <h2><span class="step">02</span>Cari Customer</h2>
+      <h2><span class="step">02</span>Cari Customer di File</h2>
       <div class="body">
         <div class="tap-form">
           <label class="tap-f tap-grow">No HP / Email customer
             <input type="text" id="tapQ" placeholder="mis. 0812xxxxxxx atau nama@email.com" autocomplete="off">
-          </label>
-          <label class="tap-f">Cari di
-            <select id="tapMonths">
-              <option value="3">3 bulan terakhir</option>
-              <option value="6">6 bulan terakhir</option>
-              <option value="12">12 bulan terakhir</option>
-              <option value="0">Semua bulan</option>
-            </select>
           </label>
           <button class="primary" id="btnTapSearch" type="button">Cari</button>
         </div>
@@ -338,7 +330,7 @@
     </div>
 
     <div class="card" id="tapResultCard" style="display:none;">
-      <h2><span class="step">03</span>Pilih Interaksi</h2>
+      <h2><span class="step">03</span>Pilih Session</h2>
       <div class="body">
         <div class="toolbar"><div class="toolbar-left" id="tapSummary"></div></div>
         <div id="tapNote"></div>
@@ -347,7 +339,7 @@
     </div>
 
     <div class="card" id="tapDetailCard" style="display:none;">
-      <h2><span class="step">04</span>Detail Interaksi &amp; Penilaian QC</h2>
+      <h2><span class="step">04</span>Detail Session &amp; Penilaian QC</h2>
       <div class="body">
         <div id="tapDetail"></div>
         <div id="tapEval" style="margin-top:18px;"></div>
@@ -729,7 +721,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
   $('btnPromptReset').addEventListener('click', () => { ta.value = defPrompt; try { localStorage.removeItem(PROMPT_KEY); } catch (e) {} toast('Template dikembalikan ke default'); });
 
   // ---------- 1. file Detail Interaction (diproses di browser) ----------
-  let CONV = null; // Map sessionId -> [{t, tRaw, action, text, from, rt, idx}]
+  let SESS = null; // array sesi: {key, msgs, channel, contacts, agents, start, end}
   let colCfg = {};
   fetch('/api/column-config').then(r => r.ok ? r.json() : {}).then(c => { colCfg = c || {}; }).catch(() => {});
   const nh = x => String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -747,6 +739,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     return t.replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   const cleanKey = v => String(v == null ? '' : v).trim().replace(/^'+/, '');
+  const cell = (row, i) => (i !== -1 && row[i] != null && row[i] !== '') ? cleanKey(row[i]) : '';
   function parseDetail(buf){
     const wb = XLSX.read(buf, { type: 'array', cellDates: true });
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
@@ -758,9 +751,12 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       date: findCol(hd, [colCfg.detail_date_received, 'date_received']),
       msg: findCol(hd, [colCfg.detail_message, 'message', 'content', 'body']),
       from: findCol(hd, ['from_id']),
-      rt: findCol(hd, ['response_time'])
+      to: findCol(hd, ['to_id']),
+      rt: findCol(hd, ['response_time']),
+      chan: findCol(hd, [colCfg.detail_channel_name, 'channel_name']),
+      agent: findCol(hd, ['created_by_name', 'agent_name', 'agent', 'nama_agent'])
     };
-    const miss = [['session_id', ix.sess], ['message', ix.msg], ['action_type', ix.act]].filter(x => x[1] === -1).map(x => x[0]);
+    const miss = [['session_id', ix.sess], ['message', ix.msg], ['action_type', ix.act], ['from_id', ix.from]].filter(x => x[1] === -1).map(x => x[0]);
     if (miss.length) throw new Error('Kolom tidak ditemukan di file: ' + miss.join(', '));
     const map = new Map(); let n = 0;
     for (let r = 1; r < rows.length; r++){
@@ -768,30 +764,32 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       const sk = cleanKey(row[ix.sess]); if (!sk) continue;
       const d = ix.date !== -1 ? row[ix.date] : null;
       const m = { t: d instanceof Date ? d : null, tRaw: d instanceof Date ? null : (d == null ? '' : String(d)), action: String(row[ix.act] == null ? '' : row[ix.act]).trim().toUpperCase(),
-        text: htmlToText(row[ix.msg]), from: ix.from !== -1 && row[ix.from] != null ? cleanKey(row[ix.from]) : '', rt: ix.rt !== -1 && row[ix.rt] != null && row[ix.rt] !== '' ? row[ix.rt] : null, idx: r };
-      if (!map.has(sk)) map.set(sk, []);
-      map.get(sk).push(m); n++;
+        text: htmlToText(row[ix.msg]), from: cell(row, ix.from), to: cell(row, ix.to), rt: ix.rt !== -1 && row[ix.rt] != null && row[ix.rt] !== '' ? row[ix.rt] : null,
+        chan: cell(row, ix.chan).toLowerCase(), agent: cell(row, ix.agent), idx: r };
+      let o = map.get(sk); if (!o){ o = { key: sk, msgs: [] }; map.set(sk, o); }
+      o.msgs.push(m); n++;
     }
-    map.forEach(a => a.sort((x, y) => ((x.t ? x.t.getTime() : 0) - (y.t ? y.t.getTime() : 0)) || x.idx - y.idx));
-    return { map, n };
+    const arr = [];
+    map.forEach(o => {
+      o.msgs.sort((x, y) => ((x.t ? x.t.getTime() : 0) - (y.t ? y.t.getTime() : 0)) || x.idx - y.idx);
+      const ins = o.msgs.filter(m => m.action === 'IN'), outs = o.msgs.filter(m => m.action === 'OUT');
+      o.contacts = Array.from(new Set(ins.map(m => m.from).concat(o.msgs.map(m => m.to)).filter(Boolean)));
+      o.customer = (ins.find(m => m.from) || {}).from || '';
+      const ag = new Set(); outs.forEach(m => { const a = m.agent || m.from; if (a) ag.add(a); }); o.agents = Array.from(ag);
+      o.channel = (o.msgs.find(m => m.chan) || {}).chan || '';
+      o.start = o.msgs[0]; o.end = o.msgs[o.msgs.length - 1];
+      o.sortMs = o.start && o.start.t ? o.start.t.getTime() : 0;
+      arr.push(o);
+    });
+    arr.sort((a, b) => b.sortMs - a.sortMs);
+    return { sessions: arr, n };
   }
   const p2 = n => String(n).padStart(2, '0');
   const fmtT = m => m.t ? p2(m.t.getHours()) + ':' + p2(m.t.getMinutes()) + ':' + p2(m.t.getSeconds()) : (m.tRaw || '-');
   const fmtD = m => m.t ? m.t.getFullYear() + '-' + p2(m.t.getMonth() + 1) + '-' + p2(m.t.getDate()) : '';
   const fmtDT = m => (fmtD(m) ? fmtD(m) + ' ' : '') + fmtT(m);
-  function convFor(it){
-    if (!CONV) return null;
-    for (const k of (it.linkKeys || [])){ const c = CONV.get(cleanKey(k)); if (c) return { key: cleanKey(k), msgs: c }; }
-    return null;
-  }
-  function contactOk(conv, q){
-    const ins = conv.msgs.filter(m => m.action === 'IN' && m.from);
-    if (!ins.length) return null;
-    q = String(q || '').trim().toLowerCase();
-    if (q.indexOf('@') !== -1) return ins.some(m => m.from.toLowerCase().indexOf(q) !== -1);
-    const d = q.replace(/\D/g, '').replace(/^(62|0)/, '');
-    return d.length >= 6 ? ins.some(m => m.from.replace(/\D/g, '').replace(/^(62|0)/, '').endsWith(d)) : null;
-  }
+  const dayNameD = m => m.t ? ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][m.t.getDay()] : '';
+  const agentOf = o => o.agents.length ? o.agents.join(', ') : '(tanpa nama)';
   async function onDetailFile(file){
     const info = $('tapFileInfo'); if (!file) return;
     info.textContent = 'Memproses ' + file.name + '…';
@@ -799,122 +797,101 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       const buf = await file.arrayBuffer();
       await new Promise(r => setTimeout(r, 30));
       const r = parseDetail(buf);
-      CONV = r.map; evalCache.clear();
+      SESS = r.sessions; evalCache.clear();
       $('tapDropMain').textContent = file.name;
-      info.innerHTML = '<b>' + esc(file.name) + '</b>: ' + r.n.toLocaleString('id-ID') + ' pesan dalam ' + r.map.size.toLocaleString('id-ID') + ' session.';
-      if (lastSearch) { renderList(); if (selIdx !== null) selectItem(selIdx); }
-    } catch (e) { CONV = null; info.innerHTML = '<span style="color:var(--red)">Gagal membaca file: ' + esc(e.message) + '</span>'; }
+      info.innerHTML = '<b>' + esc(file.name) + '</b>: ' + r.n.toLocaleString('id-ID') + ' pesan dalam ' + r.sessions.length.toLocaleString('id-ID') + ' session.';
+      if (lastQ) doSearch();
+    } catch (e) { SESS = null; info.innerHTML = '<span style="color:var(--red)">Gagal membaca file: ' + esc(e.message) + '</span>'; }
   }
 
-  // ---------- 2. pencarian ----------
-  let TAP = [], lastSearch = null, agentSel = '', selIdx = null;
-  const CAT = it => [it.mainCategory, it.product, it.detail].filter(Boolean).join(' - ') || '(tanpa kategori)';
-  function hms(t){ return t ? String(t).slice(11, 19) : '-'; }
-  function dayOf(t){ return t ? String(t).slice(0, 10) : '-'; }
-  function dayName(t){ if (!t) return ''; const d = new Date(String(t).slice(0, 10) + 'T00:00:00Z'); return ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][d.getUTCDay()]; }
-
-  async function doSearch(){
-    const q = $('tapQ').value.trim(), months = $('tapMonths').value;
+  // ---------- 2. pencarian langsung di file ----------
+  let HITS = [], lastQ = '', agentSel = '', selKey = null;
+  const normPhone = x => String(x).replace(/\D/g, '').replace(/^(62|0)/, '');
+  function matchSession(o, q){
+    if (q.indexOf('@') !== -1) return o.msgs.some(m => (m.from + ' ' + m.to).toLowerCase().indexOf(q) !== -1);
+    const d = normPhone(q); if (d.length < 6) return false;
+    return o.contacts.some(c => { const x = normPhone(c); return x.length >= 6 && x.endsWith(d); });
+  }
+  function doSearch(){
+    const q = $('tapQ').value.trim().toLowerCase();
     const err = $('tapError'); err.style.display = 'none';
+    if (!SESS){ err.textContent = 'Upload file Detail Interaction dulu (langkah 1).'; err.style.display = 'block'; return; }
     if (!q){ err.textContent = 'Isi nomor HP atau email customer dulu.'; err.style.display = 'block'; return; }
-    const btn = $('btnTapSearch'); btn.disabled = true; btn.classList.add('loading');
-    try {
-      const r = await fetch('/api/qc-tap?q=' + encodeURIComponent(q) + '&months=' + months);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
-      TAP = d.matches || []; lastSearch = { d, q }; agentSel = ''; selIdx = null;
-      $('tapDetailCard').style.display = 'none';
-      renderAgents(); renderList();
-    } catch (e) {
-      err.textContent = 'Gagal mencari: ' + e.message; err.style.display = 'block';
-      $('tapResultCard').style.display = 'none'; $('tapAgentBox').style.display = 'none'; $('tapDetailCard').style.display = 'none';
-    } finally { btn.disabled = false; btn.classList.remove('loading'); }
+    if (q.indexOf('@') === -1 && normPhone(q).length < 6){ err.textContent = 'Nomor HP minimal 6 digit (atau isi email).'; err.style.display = 'block'; return; }
+    lastQ = q; agentSel = ''; selKey = null;
+    HITS = SESS.filter(o => matchSession(o, q)); // SESS sudah urut terbaru dulu
+    $('tapDetailCard').style.display = 'none';
+    renderAgents(); renderList();
   }
   function renderAgents(){
-    const cnt = new Map(); TAP.forEach(it => { const a = it.agent || '(tanpa nama)'; cnt.set(a, (cnt.get(a) || 0) + 1); });
+    const cnt = new Map(); HITS.forEach(o => { const a = agentOf(o); cnt.set(a, (cnt.get(a) || 0) + 1); });
     const box = $('tapAgentBox');
-    if (!TAP.length){ box.style.display = 'none'; return; }
+    if (!HITS.length){ box.style.display = 'none'; return; }
     box.style.display = '';
-    $('tapAgentPills').innerHTML = '<button type="button" class="pill' + (agentSel === '' ? ' active' : '') + '" data-a="">Semua agent (' + TAP.length + ')</button>' +
+    $('tapAgentPills').innerHTML = '<button type="button" class="pill' + (agentSel === '' ? ' active' : '') + '" data-a="">Semua agent (' + HITS.length + ')</button>' +
       Array.from(cnt).sort((a, b) => b[1] - a[1]).map(([a, n]) => '<button type="button" class="pill' + (agentSel === a ? ' active' : '') + '" data-a="' + esc(a) + '">' + esc(a) + ' (' + n + ')</button>').join('');
   }
   $('tapAgentPills').addEventListener('click', e => {
     const b = e.target.closest('button[data-a]'); if (!b) return;
-    agentSel = b.getAttribute('data-a'); selIdx = null; $('tapDetailCard').style.display = 'none';
+    agentSel = b.getAttribute('data-a'); selKey = null; $('tapDetailCard').style.display = 'none';
     renderAgents(); renderList();
   });
-  const visible = () => TAP.map((it, i) => ({ it, i })).filter(x => !agentSel || (x.it.agent || '(tanpa nama)') === agentSel);
-
+  const visible = () => HITS.filter(o => !agentSel || agentOf(o) === agentSel);
   function renderList(){
-    const d = lastSearch.d, q = lastSearch.q, vis = visible();
+    const vis = visible();
     $('tapResultCard').style.display = '';
-    $('tapSummary').innerHTML = '<b>' + vis.length + '</b> interaksi' + (agentSel ? ' dengan agent <b>' + esc(agentSel) + '</b>' : '') + ' untuk <b>' + esc(q) + '</b>' +
-      (d.total > TAP.length ? ' <span class="badge">menampilkan ' + TAP.length + ' terbaru</span>' : '') + ' &middot; klik salah satu untuk melihat detail & penilaian';
-    let note = '';
-    if (d.noAgentCol) note += '<div class="warning-box">Kolom Created By Name tidak ditemukan di data tiket, jadi nama agent tidak tersedia.</div>';
-    if (!CONV) note += '<div class="warning-box">Belum ada file Detail Interaction (langkah 1), jadi percakapan belum bisa ditampilkan dan dinilai.</div>';
-    $('tapNote').innerHTML = note;
-    if (!vis.length){ $('tapList').innerHTML = '<div class="empty-note">Tidak ada interaksi untuk kontak ini di rentang bulan yang dipilih.</div>'; return; }
-    $('tapList').innerHTML = vis.map(({ it, i }) => {
-      const cv = convFor(it);
-      const tag = cv ? '<span class="chan-chip" style="background:#e4f2ef;">Session cocok</span>' + cv.msgs.length + ' pesan' : (CONV ? '<span style="color:#8a6414;">session tidak ada di file</span>' : '');
-      return '<div class="tap-item' + (i === selIdx ? ' sel' : '') + '" data-i="' + i + '"><div class="top"><div><div class="when">' + esc(dayName(it.start || it.open)) + ', ' + esc(dayOf(it.start || it.open)) + ' &middot; ' + esc(hms(it.start || it.open)) + '</div>' +
-        '<div class="cat"><span class="chan-chip">' + esc(it.channel) + '</span>' + esc(CAT(it)) + '</div></div>' +
-        '<div class="meta" style="margin:0;text-align:right;">Agent: <b>' + esc(it.agent || '(tanpa nama)') + '</b>' + (it.company ? '<br>' + esc(it.company) : '') + '</div></div>' +
-        '<div class="meta">' + tag + '</div></div>';
+    $('tapSummary').innerHTML = '<b>' + vis.length + '</b> session' + (agentSel ? ' dengan agent <b>' + esc(agentSel) + '</b>' : '') + ' untuk <b>' + esc(lastQ) + '</b>, terbaru dulu &middot; klik salah satu untuk melihat chat & penilaian';
+    $('tapNote').innerHTML = '';
+    if (!vis.length){ $('tapList').innerHTML = '<div class="empty-note">Tidak ada session di file ini untuk kontak tersebut.</div>'; return; }
+    $('tapList').innerHTML = vis.map(o => {
+      const firstIn = o.msgs.find(m => m.action === 'IN'), pv = firstIn ? firstIn.text.replace(/\s+/g, ' ').slice(0, 140) : '';
+      return '<div class="tap-item' + (o.key === selKey ? ' sel' : '') + '" data-k="' + esc(o.key) + '"><div class="top"><div><div class="when">' + esc(dayNameD(o.start)) + ', ' + esc(fmtD(o.start)) + ' &middot; ' + esc(fmtT(o.start)) + ' &rarr; ' + esc(fmtT(o.end)) + '</div>' +
+        '<div class="cat">' + (o.channel ? '<span class="chan-chip">' + esc(o.channel) + '</span>' : '') + (pv ? esc(pv) + (firstIn.text.length > 140 ? '…' : '') : '') + '</div></div>' +
+        '<div class="meta" style="margin:0;text-align:right;">Agent: <b>' + esc(agentOf(o)) + '</b><br>' + o.msgs.length + ' pesan</div></div>' +
+        '<div class="meta">Session ' + esc(o.key) + ' &middot; ' + esc(o.customer) + '</div></div>';
     }).join('');
   }
-  $('tapList').addEventListener('click', e => { const el = e.target.closest('.tap-item'); if (el) selectItem(Number(el.dataset.i)); });
+  $('tapList').addEventListener('click', e => { const el = e.target.closest('.tap-item'); if (el) selectItem(el.dataset.k); });
 
-  // ---------- 3. detail interaksi (urut dari pesan pertama sampai terakhir) ----------
+  // ---------- 3. detail session (urut dari pesan pertama sampai terakhir) ----------
   const evalCache = new Map(); // session key -> hasil penilaian
-  function selectItem(i){
-    selIdx = i; const it = TAP[i]; if (!it) return;
-    document.querySelectorAll('#tapList .tap-item').forEach(el => el.classList.toggle('sel', Number(el.dataset.i) === i));
-    const cv = convFor(it), card = $('tapDetailCard'); card.style.display = '';
-    let h = '<div class="meta" style="margin-top:0;font-size:13px;"><span class="chan-chip">' + esc(it.channel) + '</span><b>' + esc(CAT(it)) + '</b><br>Agent: <b>' + esc(it.agent || '(tanpa nama)') + '</b>' +
-      (it.customerName ? ' &middot; Customer: ' + esc(it.customerName) : '') + (it.company ? ' &middot; ' + esc(it.company) : '') + '<br>Tiket: masuk ' + esc(it.start || '-') + ' &middot; pickup ' + esc(it.open || '-') + ' &middot; end ' + esc(it.end || '-') + '</div>';
-    if (!cv){
-      h += '<div class="warning-box" style="margin-top:12px;">' + (CONV ? 'Session interaksi ini tidak ditemukan di file Detail Interaction yang diupload' + ((it.linkKeys || []).length ? '.' : ' (tiket ini tidak punya kolom ID / session).') : 'Upload file Detail Interaction dulu (langkah 1).') + ' Percakapan tidak bisa ditampilkan dan dinilai.</div>';
-      $('tapDetail').innerHTML = h; $('tapEval').innerHTML = ''; card.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
-    }
-    const first = cv.msgs[0], last = cv.msgs[cv.msgs.length - 1];
+  const sessOf = k => (SESS || []).find(o => o.key === k);
+  function selectItem(k){
+    const o = sessOf(k); if (!o) return;
+    selKey = k;
+    document.querySelectorAll('#tapList .tap-item').forEach(el => el.classList.toggle('sel', el.dataset.k === k));
+    const card = $('tapDetailCard'); card.style.display = '';
+    const first = o.start, last = o.end;
     const dur = first.t && last.t ? Math.round((last.t - first.t) / 1000) : null;
-    const ok = contactOk(cv, lastSearch && lastSearch.q);
-    h += '<div class="score-bar" style="margin-top:12px;"><span><b>' + cv.msgs.length + '</b> pesan &middot; session <b>' + esc(cv.key) + '</b></span><span>Awal masuk <b>' + esc(fmtDT(first)) + '</b></span><span>Selesai <b>' + esc(fmtDT(last)) + '</b></span>' +
-      (dur !== null ? '<span>Durasi <b>' + (dur >= 3600 ? Math.floor(dur / 3600) + ' jam ' : '') + Math.floor(dur % 3600 / 60) + ' mnt ' + dur % 60 + ' dtk</b></span>' : '') +
-      (ok === true ? '<span style="color:var(--teal);font-weight:600;">kontak customer cocok &#10003;</span>' : ok === false ? '<span style="color:var(--red);font-weight:600;">kontak di chat beda dengan yang dicari</span>' : '') + '</div>';
-    h += '<div class="bubbles">' + cv.msgs.map(m => {
+    let h = '<div class="meta" style="margin-top:0;font-size:13px;">' + (o.channel ? '<span class="chan-chip">' + esc(o.channel) + '</span>' : '') + 'Agent: <b>' + esc(agentOf(o)) + '</b> &middot; Customer: <b>' + esc(o.customer || '-') + '</b></div>';
+    h += '<div class="score-bar" style="margin-top:12px;"><span><b>' + o.msgs.length + '</b> pesan &middot; session <b>' + esc(o.key) + '</b></span><span>Awal masuk <b>' + esc(fmtDT(first)) + '</b></span><span>Selesai <b>' + esc(fmtDT(last)) + '</b></span>' +
+      (dur !== null ? '<span>Durasi <b>' + (dur >= 3600 ? Math.floor(dur / 3600) + ' jam ' : '') + Math.floor(dur % 3600 / 60) + ' mnt ' + dur % 60 + ' dtk</b></span>' : '') + '</div>';
+    h += '<div class="bubbles">' + o.msgs.map(m => {
       const isIn = m.action === 'IN';
-      return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' : m.action === 'OUT' ? 'Agent' : esc(m.action || '?')) + ' &middot; ' + esc(fmtDT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
+      return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' : m.action === 'OUT' ? 'Agent' + (m.agent || m.from ? ' (' + esc(m.agent || m.from) + ')' : '') : esc(m.action || '?')) + ' &middot; ' + esc(fmtDT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
     }).join('') + '</div>';
     h += '<div style="margin-top:10px;"><button class="ghost" id="btnCopyPrompt" type="button">Copy Prompt QA (manual)</button></div>';
     $('tapDetail').innerHTML = h;
-    $('btnCopyPrompt').onclick = async () => { const ok2 = await copyText(ta.value.trim() + '\n\n' + dataBlock(it) + '\n\nd'); toast(ok2 ? 'Prompt QA + data tersalin' : 'Gagal menyalin', !ok2); };
+    $('btnCopyPrompt').onclick = async () => { const ok2 = await copyText(ta.value.trim() + '\n\n' + dataBlock(o) + '\n\nd'); toast(ok2 ? 'Prompt QA + data tersalin' : 'Gagal menyalin', !ok2); };
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    runEval(it, cv, false);
+    runEval(o, false);
   }
 
-  function dataBlock(it){
+  function dataBlock(o){
     const L = [];
-    const cv = convFor(it);
-    L.push('=== DATA INTERAKSI (dari database Intan) ===');
-    L.push('Nama Akun Sistem Agent: ' + (it.agent || '-'));
-    L.push('Pelanggan: ' + [it.customerName, it.email, it.phone].filter(Boolean).join(' / ') + ' via ' + it.channel);
-    L.push('Tanggal Interaksi: ' + dayOf(it.start || it.open) + ' (' + dayName(it.start || it.open) + ')');
-    L.push('Interaksi masuk (tiket): ' + (it.start || '-'));
-    L.push('Pickup (tiket): ' + (it.open || '-'));
-    L.push('End Session (tiket): ' + (it.end || '-'));
-    L.push('Kategori: ' + CAT(it));
-    if (it.company) L.push('Company: ' + it.company);
-    if (cv){
-      L.push(''); L.push('=== PERCAKAPAN (session ' + cv.key + ', urut dari pesan pertama sampai terakhir) ===');
-      cv.msgs.forEach(m => {
-        const who = m.action === 'IN' ? 'PELANGGAN' : m.action === 'OUT' ? 'AGENT' : (m.action || '?');
-        let tx = m.text || '(kosong)'; if (tx.length > 6000) tx = tx.slice(0, 6000) + ' …[dipotong]';
-        L.push('[' + fmtDT(m) + '] ' + who + (m.rt != null && m.action === 'OUT' ? ' (response time ' + m.rt + ')' : '') + ':'); L.push(tx);
-      });
-    } else L.push('Catatan: isi percakapan tidak ikut di data ini.');
+    L.push('=== DATA INTERAKSI (dari file Detail Interaction) ===');
+    L.push('Nama Akun Sistem Agent: ' + agentOf(o));
+    L.push('Pelanggan: ' + (o.customer || '-') + ' via ' + (o.channel || '-'));
+    L.push('Tanggal Interaksi: ' + fmtD(o.start) + ' (' + dayNameD(o.start) + ')');
+    L.push('Pesan pertama masuk: ' + fmtDT(o.start));
+    const fo = o.msgs.find(m => m.action === 'OUT'); L.push('Balasan pertama agent: ' + (fo ? fmtDT(fo) : '-'));
+    L.push('Pesan terakhir (end session): ' + fmtDT(o.end));
+    L.push(''); L.push('=== PERCAKAPAN (session ' + o.key + ', urut dari pesan pertama sampai terakhir) ===');
+    o.msgs.forEach(m => {
+      const who = m.action === 'IN' ? 'PELANGGAN' : m.action === 'OUT' ? 'AGENT' : (m.action || '?');
+      let tx = m.text || '(kosong)'; if (tx.length > 6000) tx = tx.slice(0, 6000) + ' …[dipotong]';
+      L.push('[' + fmtDT(m) + '] ' + who + (m.rt != null && m.action === 'OUT' ? ' (response time ' + m.rt + ')' : '') + ':'); L.push(tx);
+    });
     return L.join('\n');
   }
   async function copyText(t){
@@ -930,8 +907,8 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
   const passOf = v => { v = String(v || ''); if (/N\/A|Tidak Berlaku/i.test(v)) return null; if (/Tidak Sesuai/i.test(v)) return false; if (/Sesuai|Sangat/i.test(v)) return true; return null; };
 
   // Penilaian cadangan (tanpa AI): hanya poin yang bisa dicek dengan aturan pasti.
-  function ruleEval(it, cv){
-    const msgs = cv.msgs, outs = msgs.filter(m => m.action === 'OUT'), ins = msgs.filter(m => m.action === 'IN');
+  function ruleEval(o){
+    const msgs = o.msgs, outs = msgs.filter(m => m.action === 'OUT'), ins = msgs.filter(m => m.action === 'IN');
     const firstIn = ins[0], firstOut = outs[0], lastOut = outs[outs.length - 1];
     const res = {};
     const gapMin = firstIn && firstOut && firstIn.t && firstOut.t ? (firstOut.t - firstIn.t) / 60000 : null;
@@ -951,7 +928,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     const emp = outs.some(o => empRe.test(o.text));
     res.empati = emp ? { pass: true, analysis: 'Ditemukan kalimat empati di balasan agent.' } : { pass: null, analysis: 'Tidak ditemukan kalimat empati; apakah berlaku atau tidak tergantung konteks (butuh AI).' };
     const sig = lastOut ? (lastOut.text.trim().split('\n').filter(Boolean).slice(-1)[0] || '') : '';
-    return { rule: true, agent_system_name: it.agent || '-', agent_signature: sig.slice(0, 60) || '-', customer: it.customerName || '-', contact: it.email || it.phone || '-', channel: it.channel, date: dayOf(it.start || it.open),
+    return { rule: true, agent_system_name: agentOf(o), agent_signature: sig.slice(0, 60) || '-', customer: '-', contact: o.customer || '-', channel: o.channel || '-', date: fmtD(o.start),
       criteria: CRIT.map(([k]) => {
         const r = res[k];
         if (!r) return { key: k, verdict: 'Perlu penilaian AI', analysis: 'Poin ini butuh pemahaman isi percakapan, tidak bisa dinilai otomatis tanpa AI.', pass: null, ai: true };
@@ -960,27 +937,27 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       }), recommendations: [] };
   }
 
-  async function runEval(it, cv, force){
-    const box = $('tapEval'), mySel = selIdx, ck = cv.key;
-    if (!force && evalCache.has(ck)){ renderEval(it, evalCache.get(ck)); return; }
+  async function runEval(o, force){
+    const box = $('tapEval'), mySel = o.key, ck = o.key;
+    if (!force && evalCache.has(ck)){ renderEval(o, evalCache.get(ck)); return; }
     box.innerHTML = '<div class="empty-note"><span class="spinner" style="display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--teal);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:8px;"></span>AI sedang menilai percakapan…</div>';
     let out;
     try {
-      const r = await fetch('/api/qc-evaluate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: ta.value.trim(), data: dataBlock(it) }) });
+      const r = await fetch('/api/qc-evaluate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: ta.value.trim(), data: dataBlock(o) }) });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.result){
         const res = d.result; res.criteria.forEach(c => { c.pass = passOf(c.verdict); });
         out = res;
       } else {
-        out = ruleEval(it, cv); out.aiError = d.code === 'no_key' ? 'AI belum aktif: ANTHROPIC_API_KEY belum di-set di Cloudflare Pages, jadi hanya poin berbasis aturan yang dinilai.' : (d.error || ('Error ' + r.status));
+        out = ruleEval(o); out.aiError = d.code === 'no_key' ? 'AI belum aktif: ANTHROPIC_API_KEY belum di-set di Cloudflare Pages, jadi hanya poin berbasis aturan yang dinilai.' : (d.error || ('Error ' + r.status));
       }
-    } catch (e) { out = ruleEval(it, cv); out.aiError = 'Gagal memanggil AI: ' + e.message; }
+    } catch (e) { out = ruleEval(o); out.aiError = 'Gagal memanggil AI: ' + e.message; }
     if (!out.aiError) evalCache.set(ck, out);
-    if (selIdx !== mySel) return; // user sudah pindah interaksi
-    renderEval(it, out);
+    if (selKey !== mySel) return; // user sudah pindah session
+    renderEval(o, out);
   }
 
-  function reportText(it, ev){
+  function reportText(ev){
     const L = [];
     L.push('Berikut adalah hasil evaluasi kualitas respons agen (' + ev.agent_system_name + ' / nama *signature*: ' + ev.agent_signature + ') berdasarkan data interaksi yang tampil di layar Omnix kamu saat ini (pelanggan: ' + ev.customer + ' / ' + ev.contact + ' via ' + ev.channel + ') per tanggal ' + ev.date + ':');
     L.push(''); L.push('---'); L.push(''); L.push('### ## Hasil Evaluasi Kualitas Respons Agen'); L.push('');
@@ -994,7 +971,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     return L.join('\n');
   }
 
-  function renderEval(it, ev){
+  function renderEval(o, ev){
     const scored = ev.criteria.filter(c => c.pass !== null), okN = scored.filter(c => c.pass).length;
     let h = '<div class="score-bar"><b style="font-size:14.5px;">Penilaian QC</b><span class="big" style="color:' + (okN === scored.length ? 'var(--teal)' : 'var(--red)') + ';">' + okN + '/' + scored.length + '</span><span>poin lolos</span>' +
       '<span style="margin-left:auto;display:flex;gap:8px;"><button class="ghost" id="btnEvCopy" type="button">Copy Hasil</button><button class="ghost" id="btnEvRe" type="button">Nilai ulang</button></span></div>';
@@ -1005,8 +982,8 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     }).join('');
     if (ev.recommendations.length) h += '<div class="reco"><b>Rekomendasi Utama untuk Agen</b><br>' + ev.recommendations.map((r, i) => (i + 1) + '. ' + esc(r)).join('<br>') + '</div>';
     $('tapEval').innerHTML = h;
-    $('btnEvCopy').onclick = async () => { const ok = await copyText(reportText(it, ev)); toast(ok ? 'Hasil penilaian tersalin' : 'Gagal menyalin', !ok); };
-    $('btnEvRe').onclick = () => { const cv = convFor(it); if (cv) runEval(it, cv, true); };
+    $('btnEvCopy').onclick = async () => { const ok = await copyText(reportText(ev)); toast(ok ? 'Hasil penilaian tersalin' : 'Gagal menyalin', !ok); };
+    $('btnEvRe').onclick = () => runEval(o, true);
   }
 
   $('tapFile').addEventListener('change', e => onDetailFile(e.target.files[0]));

@@ -120,7 +120,7 @@ async function handleGet(context) {
       }
       shown.forEach(it => it.replies.sort((a, b) => String(a.in || a.out).localeCompare(String(b.in || b.out))));
     }
-    shown.forEach(it => { delete it._keys; delete it.sortMs; });
+    shown.forEach(it => { it.linkKeys = it._keys; delete it._keys; delete it.sortMs; });
     return Response.json({ matches: shown, total, scanned: found.length, agentColumn, noAgentCol: !agentColumn, periods: periods.length });
   } catch (err) {
     return Response.json({ error: err.message || String(err) }, { status: 500 });

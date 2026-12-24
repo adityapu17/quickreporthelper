@@ -141,6 +141,13 @@
   .tap-item details summary{ cursor:pointer; color:var(--slate-soft); font-weight:600; }
   .tap-item .kv{ display:grid; grid-template-columns:minmax(120px,200px) 1fr; gap:3px 12px; margin-top:8px; }
   .tap-item .kv span:nth-child(odd){ color:var(--slate-soft); }
+  .tap-item details.conv{ margin-top:10px; }
+  .bubbles{ display:flex; flex-direction:column; gap:8px; margin-top:8px; max-height:420px; overflow:auto; padding:4px; }
+  .bub{ max-width:86%; border-radius:10px; padding:8px 11px; font-size:12.5px; line-height:1.5; }
+  .bub.in{ align-self:flex-start; background:#f1f4f7; }
+  .bub.out{ align-self:flex-end; background:var(--teal-soft); }
+  .bub .bh{ font-size:10.5px; font-weight:700; color:var(--slate-soft); margin-bottom:3px; }
+  .bub .bt{ white-space:pre-wrap; word-break:break-word; }
   .chan-chip{ display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--teal-soft); color:var(--teal); margin-right:6px; text-transform:capitalize; }
   .toast{ position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:#fff;
     padding:10px 18px; border-radius:8px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .2s ease, transform .2s ease; z-index:50; }
@@ -304,8 +311,21 @@
       </div>
     </div>
 
+    <div class="card">
+      <h2><span class="step">02</span>Isi Percakapan (opsional)</h2>
+      <div class="body">
+        <p class="note">Upload file <b>Detail Interaction</b> mentah (yang ada kolom <code>message</code>). Percakapan dicocokkan ke interaksi lewat <b>Session ID</b>, lalu tampil di daftar dan ikut masuk ke Copy Prompt QA. File diproses di browser, tidak dikirim ke server.</p>
+        <label class="dropzone" id="tapDrop" style="padding:20px;">
+          <div class="main" id="tapDropMain">Klik atau drop file Detail Interaction di sini</div>
+          <div class="sub">.xlsx / .xls / .csv</div>
+          <input type="file" id="tapFile" accept=".xlsx,.xls,.csv">
+        </label>
+        <div id="tapFileInfo" class="note" style="margin:10px 0 0;"></div>
+      </div>
+    </div>
+
     <div class="card" id="tapResultCard" style="display:none;">
-      <h2><span class="step">02</span>Daftar Interaksi</h2>
+      <h2><span class="step">03</span>Daftar Interaksi</h2>
       <div class="body">
         <div class="toolbar">
           <div class="toolbar-left" id="tapSummary"></div>
@@ -316,7 +336,7 @@
     </div>
 
     <div class="card">
-      <h2><span class="step">03</span>Template Prompt QA</h2>
+      <h2><span class="step">04</span>Template Prompt QA</h2>
       <div class="body">
         <p class="note">Dipakai oleh tombol <b>Copy Prompt QA</b>: template ini + data interaksi, lalu kamu paste ke Claude bersama screenshot / isi percakapan Omnix. Boleh diubah, tersimpan di browser ini.</p>
         <details>
@@ -704,8 +724,85 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     } catch (e) { /* autocomplete opsional */ }
   }
 
+  // ---------- isi percakapan dari file Detail Interaction (diproses di browser) ----------
+  let CONV = null; // Map sessionId -> [{t, action, text, from, rt}]
+  let colCfg = {};
+  fetch('/api/column-config').then(r => r.ok ? r.json() : {}).then(c => { colCfg = c || {}; }).catch(() => {});
+  const nh = x => String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, '');
+  function findCol(headers, names){
+    const H = headers.map(nh);
+    for (const n of names){ if (!n) continue; const i = H.indexOf(nh(n)); if (i !== -1) return i; }
+    return -1;
+  }
+  function htmlToText(v){
+    let t = String(v == null ? '' : v);
+    if (/<[a-z!\/][^>]*>/i.test(t)){
+      t = t.replace(/<(br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi, '\n').replace(/<(style|script)[\s\S]*?<\/\1>/gi, '');
+      try { t = new DOMParser().parseFromString(t, 'text/html').body.textContent || ''; } catch (e) { t = t.replace(/<[^>]+>/g, ''); }
+    }
+    return t.replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  const cleanKey = v => String(v == null ? '' : v).trim().replace(/^'+/, '');
+  function parseDetail(buf){
+    const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+    if (rows.length < 2) throw new Error('Sheet kosong.');
+    const hd = rows[0].map(h => (h || '').toString().trim());
+    const ix = {
+      sess: findCol(hd, [colCfg.detail_session_id, 'session_id']),
+      act: findCol(hd, [colCfg.detail_action_type, 'action_type']),
+      date: findCol(hd, [colCfg.detail_date_received, 'date_received']),
+      msg: findCol(hd, [colCfg.detail_message, 'message', 'content', 'body']),
+      from: findCol(hd, ['from_id']),
+      rt: findCol(hd, ['response_time'])
+    };
+    const miss = [['session_id', ix.sess], ['message', ix.msg], ['action_type', ix.act]].filter(x => x[1] === -1).map(x => x[0]);
+    if (miss.length) throw new Error('Kolom tidak ditemukan di file: ' + miss.join(', '));
+    const map = new Map(); let n = 0;
+    for (let r = 1; r < rows.length; r++){
+      const row = rows[r]; if (!row) continue;
+      const sk = cleanKey(row[ix.sess]); if (!sk) continue;
+      const d = ix.date !== -1 ? row[ix.date] : null;
+      const m = { t: d instanceof Date ? d : null, tRaw: d instanceof Date ? null : (d == null ? '' : String(d)), action: String(row[ix.act] == null ? '' : row[ix.act]).trim().toUpperCase(),
+        text: htmlToText(row[ix.msg]), from: ix.from !== -1 && row[ix.from] != null ? cleanKey(row[ix.from]) : '', rt: ix.rt !== -1 && row[ix.rt] != null && row[ix.rt] !== '' ? row[ix.rt] : null, idx: r };
+      if (!map.has(sk)) map.set(sk, []);
+      map.get(sk).push(m); n++;
+    }
+    map.forEach(a => a.sort((x, y) => ((x.t ? x.t.getTime() : 0) - (y.t ? y.t.getTime() : 0)) || x.idx - y.idx));
+    return { map, n };
+  }
+  const p2 = n => String(n).padStart(2, '0');
+  const fmtT = m => m.t ? p2(m.t.getHours()) + ':' + p2(m.t.getMinutes()) + ':' + p2(m.t.getSeconds()) : (m.tRaw || '-');
+  const fmtD = m => m.t ? m.t.getFullYear() + '-' + p2(m.t.getMonth() + 1) + '-' + p2(m.t.getDate()) : '';
+  function convFor(it){
+    if (!CONV) return null;
+    for (const k of (it.linkKeys || [])){ const c = CONV.get(cleanKey(k)); if (c) return { key: cleanKey(k), msgs: c }; }
+    return null;
+  }
+  function contactOk(conv, q){
+    const ins = conv.msgs.filter(m => m.action === 'IN' && m.from);
+    if (!ins.length) return null;
+    q = String(q || '').trim().toLowerCase();
+    if (q.indexOf('@') !== -1) return ins.some(m => m.from.toLowerCase().indexOf(q) !== -1);
+    const d = q.replace(/\D/g, '').replace(/^(62|0)/, '');
+    return d.length >= 6 ? ins.some(m => m.from.replace(/\D/g, '').replace(/^(62|0)/, '').endsWith(d)) : null;
+  }
+  async function onDetailFile(file){
+    const info = $('tapFileInfo'); if (!file) return;
+    info.textContent = 'Memproses ' + file.name + '…';
+    try {
+      const buf = await file.arrayBuffer();
+      await new Promise(r => setTimeout(r, 30));
+      const r = parseDetail(buf);
+      CONV = r.map;
+      $('tapDropMain').textContent = file.name;
+      info.innerHTML = '<b>' + esc(file.name) + '</b>: ' + r.n.toLocaleString('id-ID') + ' pesan dalam ' + r.map.size.toLocaleString('id-ID') + ' session.';
+      if (lastSearch) renderTap(lastSearch.d, lastSearch.q, lastSearch.agent);
+    } catch (e) { CONV = null; info.innerHTML = '<span style="color:var(--red)">Gagal membaca file: ' + esc(e.message) + '</span>'; }
+  }
+
   // ---------- pencarian ----------
-  let TAP = [];
+  let TAP = [], lastSearch = null;
   const $ = id => document.getElementById(id);
   const CAT = it => [it.mainCategory, it.product, it.detail].filter(Boolean).join(' - ') || '(tanpa kategori)';
   function hms(t){ return t ? String(t).slice(11, 19) : '-'; }
@@ -722,6 +819,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
       TAP = d.matches || [];
+      lastSearch = { d, q, agent };
       renderTap(d, q, agent);
     } catch (e) {
       err.textContent = 'Gagal mencari: ' + e.message; err.style.display = 'block';
@@ -743,6 +841,16 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     }
     $('tapList').innerHTML = TAP.map((it, i) => {
       const rep = (it.replies || []).map((r, j) => (j + 1) + '. masuk ' + hms(r.in) + ' → balas ' + hms(r.out) + (r.gapMin != null ? ' (jeda ' + r.gapMin + ' mnt)' : '')).join('<br>');
+      const cv = convFor(it); let chat = '', badge = '';
+      if (cv){
+        const ok = contactOk(cv, lastSearch && lastSearch.q);
+        badge = '<br><span class="chan-chip" style="background:#e4f2ef;">Session cocok</span>' + esc(cv.msgs.length) + ' pesan &middot; session ' + esc(cv.key) +
+          (ok === true ? ' &middot; <span style="color:var(--teal);font-weight:600;">kontak customer cocok &#10003;</span>' : ok === false ? ' &middot; <span style="color:var(--red);font-weight:600;">kontak di chat beda dengan yang dicari</span>' : '');
+        chat = '<details class="conv"><summary>Percakapan (' + esc(cv.msgs.length) + ' pesan)</summary><div class="bubbles">' + cv.msgs.map(m => {
+          const isIn = m.action === 'IN';
+          return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' : m.action === 'OUT' ? 'Agent' : esc(m.action || '?')) + ' &middot; ' + esc(fmtD(m) ? fmtD(m) + ' ' : '') + esc(fmtT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
+        }).join('') + '</div></details>';
+      } else if (CONV) badge = '<br><span style="color:#8a6414;">Session tidak ditemukan di file yang diupload' + ((it.linkKeys || []).length ? '' : ' (tiket ini tidak punya kolom ID / session)') + '.</span>';
       const kv = (it.fields || []).map(f => '<span>' + esc(f[0]) + '</span><span>' + esc(f[1]) + '</span>').join('');
       return '<div class="tap-item">' +
         '<div class="top"><div><div class="when">' + esc(dayName(it.start || it.open)) + ', ' + esc(dayOf(it.start || it.open)) + ' &middot; ' + esc(hms(it.start || it.open)) + '</div>' +
@@ -750,7 +858,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
         '<div class="acts"><button class="pri" data-i="' + i + '" data-act="prompt" type="button">Copy Prompt QA</button><button data-i="' + i + '" data-act="data" type="button">Copy Data</button></div></div>' +
         '<div class="meta">Agent: <b>' + esc(it.agent || '(tanpa nama)') + '</b>' + (it.customerName ? ' &middot; Customer: ' + esc(it.customerName) : '') + (it.company ? ' &middot; ' + esc(it.company) : '') + '<br>' +
         'Masuk ' + esc(hms(it.start)) + ' &middot; Pickup ' + esc(hms(it.open)) + ' &middot; End ' + esc(hms(it.end)) +
-        (rep ? '<br>' + rep : '') + '</div>' +
+        (rep ? '<br>' + rep : '') + badge + '</div>' + chat +
         (kv ? '<details><summary>Semua kolom interaksi</summary><div class="kv">' + kv + '</div></details>' : '') + '</div>';
     }).join('');
   }
@@ -771,7 +879,19 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     const skip = /^(created.?by|agent)/i;
     const extra = (it.fields || []).filter(f => !skip.test(f[0].replace(/[^a-z]/gi, '')));
     if (extra.length){ L.push('--- Kolom lain pada tiket ---'); extra.forEach(f => L.push(f[0] + ': ' + f[1])); }
-    L.push('Catatan: isi percakapan tidak ada di data ini, lampirkan screenshot / teks percakapan dari Omnix.');
+    const cv = convFor(it);
+    if (cv){
+      L.push('');
+      L.push('=== PERCAKAPAN (session ' + cv.key + ', dicocokkan dari file Detail Interaction) ===');
+      cv.msgs.forEach(m => {
+        const who = m.action === 'IN' ? 'PELANGGAN' : m.action === 'OUT' ? 'AGENT' : (m.action || '?');
+        let tx = m.text || '(kosong)'; if (tx.length > 6000) tx = tx.slice(0, 6000) + ' …[dipotong]';
+        L.push('[' + (fmtD(m) ? fmtD(m) + ' ' : '') + fmtT(m) + '] ' + who + (m.rt != null && m.action === 'OUT' ? ' (response time ' + m.rt + ')' : '') + ':');
+        L.push(tx);
+      });
+    } else {
+      L.push('Catatan: isi percakapan tidak ikut di data ini, lampirkan screenshot / teks percakapan dari Omnix.');
+    }
     return L.join('\n');
   }
   async function copyText(t){
@@ -788,6 +908,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     const ok = await copyText(text);
     toast(ok ? (b.dataset.act === 'prompt' ? 'Prompt QA + data tersalin' : 'Data interaksi tersalin') : 'Gagal menyalin', !ok);
   });
+  $('tapFile').addEventListener('change', e => onDetailFile(e.target.files[0]));
   $('btnTapSearch').addEventListener('click', doSearch);
   showTab(location.hash === '#tapping' ? 'tapping' : 'sampler'); // setelah semua deklarasi (hindari TDZ)
   ['tapQ', 'tapAgent'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); }));

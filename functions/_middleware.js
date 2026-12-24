@@ -141,7 +141,8 @@ export async function onRequest(context) {
 
   // Role 'user' = view only: semua request tulis ke API (POST/PUT/PATCH/DELETE) ditolak.
   const method = request.method.toUpperCase();
-  if (path.startsWith('/api/') && method !== 'GET' && method !== 'HEAD' && session.role !== 'admin') {
+  // /api/qc-evaluate memakai POST hanya karena isi percakapan terlalu besar untuk query string; tidak mengubah data, jadi boleh untuk semua role.
+  if (path.startsWith('/api/') && method !== 'GET' && method !== 'HEAD' && session.role !== 'admin' && path !== '/api/qc-evaluate') {
     return Response.json(
       { error: 'Akses ditolak: role "user" hanya bisa melihat data (view only). Hubungi admin.' },
       { status: 403, headers: SECURITY_HEADERS }

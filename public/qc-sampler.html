@@ -680,7 +680,6 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     if (name === 'tapping') loadTapAgents();
   }
   tabs.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-  showTab(location.hash === '#tapping' ? 'tapping' : 'sampler');
 
   // ---------- template prompt ----------
   const PROMPT_KEY = 'qc_tap_prompt_v1';
@@ -790,6 +789,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     toast(ok ? (b.dataset.act === 'prompt' ? 'Prompt QA + data tersalin' : 'Data interaksi tersalin') : 'Gagal menyalin', !ok);
   });
   $('btnTapSearch').addEventListener('click', doSearch);
+  showTab(location.hash === '#tapping' ? 'tapping' : 'sampler'); // setelah semua deklarasi (hindari TDZ)
   ['tapQ', 'tapAgent'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); }));
 })();
 </script>

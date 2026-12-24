@@ -3,11 +3,11 @@
 // NVIDIA_API_KEY / ANTHROPIC_API_KEY. Key TIDAK PERNAH dikirim balik ke browser (hanya 4 karakter terakhir).
 export const PROVIDERS = {
   nvidia: { label: 'NVIDIA NIM', model: 'openai/gpt-oss-120b' },
-  openrouter: { label: 'OpenRouter', model: 'openai/gpt-oss-120b:free' },
+  openrouter: { label: 'OpenRouter', model: 'openrouter/free' },
   anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5' }
 };
 // Model cadangan NVIDIA: dicoba berurutan kalau model yang dipilih sudah dihentikan / tidak ada (katalog NIM sering berganti).
-export const OPENROUTER_FALLBACKS = ['openai/gpt-oss-20b:free', 'z-ai/glm-4.5-air:free', 'qwen/qwen3-235b-a22b:free'];
+export const OPENROUTER_FALLBACKS = [];
 const NVIDIA_FALLBACKS = ['openai/gpt-oss-20b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
 let ensured = null;
 export function ensureSettings(env) {
@@ -89,7 +89,7 @@ export async function callAi(cfg, system, user, maxTokens) {
       const ids = ((await lr.json().catch(() => ({}))).data || []).map(m => m.id).filter(Boolean);
       const bad = /embed|guard|reward|rerank|safety|clip|parse|retriev|cosmos|riva|image|video|ocr|calib|vl\b|-vl|vision|nv-|bge|arctic|nemoretriever|translate|asr|tts|detect|code-?llama|starcoder|gliner|pii/i;
       const rank = id => { const t = [/gpt-oss/, /glm/, /minimax/, /nemotron.*(super|ultra|lightning)/, /deepseek/, /qwen/, /llama/, /mistral/, /laguna/]; const i = t.findIndex(r => r.test(id)); return i < 0 ? 99 : i; };
-      const cands = ids.filter(id => !seen.has(id) && !bad.test(id) && (!OR || /:free$/.test(id))).sort((a, b) => rank(a) - rank(b)).slice(0, 5);
+      const cands = ids.filter(id => !seen.has(id) && !bad.test(id) && (!OR || /:free$/.test(id))).sort((a, b) => rank(a) - rank(b)).slice(0, OR ? 10 : 5);
       for (const model of cands) { const r = await attempt(model); if (r) return r; }
     } catch (e) { if (e && e.code === 'api_error') throw e; }
     throw lastErr || fail(LABEL, 'tidak ada model yang bisa dipakai');

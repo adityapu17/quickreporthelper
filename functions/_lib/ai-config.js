@@ -4,6 +4,7 @@
 export const PROVIDERS = {
   nvidia: { label: 'NVIDIA NIM', model: 'openai/gpt-oss-120b' },
   openrouter: { label: 'OpenRouter', model: 'openrouter/free' },
+  google: { label: 'Google AI Studio (Gemini)', model: 'gemini-flash-latest' },
   anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5' }
 };
 // Model cadangan NVIDIA: dicoba berurutan kalau model yang dipilih sudah dihentikan / tidak ada (katalog NIM sering berganti).
@@ -32,17 +33,62 @@ export async function getAiConfig(env) {
   let key = null, provider = null, model = null;
   try { key = await getSetting(env, 'ai_key'); provider = await getSetting(env, 'ai_provider'); model = await getSetting(env, 'ai_model'); } catch (e) { key = null; }
   if (key) {
-    if (!PROVIDERS[provider]) provider = /^nvapi-/.test(key) ? 'nvidia' : /^sk-or-/.test(key) ? 'openrouter' : 'anthropic';
+    if (!PROVIDERS[provider]) provider = /^nvapi-/.test(key) ? 'nvidia' : /^sk-or-/.test(key) ? 'openrouter' : /^AIza/.test(key) ? 'google' : 'anthropic';
     return { provider, key, model: model || env.QC_MODEL || PROVIDERS[provider].model, source: 'setting' };
   }
   if (env.NVIDIA_API_KEY) return { provider: 'nvidia', key: env.NVIDIA_API_KEY, model: env.QC_MODEL || PROVIDERS.nvidia.model, source: 'env' };
   if (env.OPENROUTER_API_KEY) return { provider: 'openrouter', key: env.OPENROUTER_API_KEY, model: env.QC_MODEL || PROVIDERS.openrouter.model, source: 'env' };
+  if (env.GEMINI_API_KEY) return { provider: 'google', key: env.GEMINI_API_KEY, model: env.QC_MODEL || PROVIDERS.google.model, source: 'env' };
   if (env.ANTHROPIC_API_KEY) return { provider: 'anthropic', key: env.ANTHROPIC_API_KEY, model: env.QC_MODEL || PROVIDERS.anthropic.model, source: 'env' };
   return null;
 }
 // Panggil model. Lempar Error dengan .status / .code kalau gagal.
 export async function callAi(cfg, system, user, maxTokens) {
   const fail = (provider, msg) => { const e = new Error(provider + ': ' + msg); e.code = 'api_error'; e.status = 502; return e; };
+  if (cfg.provider === 'google') {
+    const G = 'https://generativelanguage.googleapis.com/v1beta';
+    const tried = []; const seen = new Set(); let lastErr = null;
+    const attempt = async (model) => {
+      seen.add(model);
+      const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 40000);
+      let res, out;
+      try {
+        res = await fetch(G + '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent', {
+          method: 'POST', signal: ac.signal,
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(maxTokens || 3000, 8192) } })
+        });
+        out = await res.json().catch(() => ({}));
+      } catch (e) {
+        tried.push(model + ': ' + (e && e.name === 'AbortError' ? 'timeout (>40 detik)' : 'gagal terhubung'));
+        lastErr = fail('Google API', tried.join(' | ')); return null;
+      } finally { clearTimeout(to); }
+      if (res.ok) {
+        const c = (out.candidates || [])[0] || {};
+        const text = ((c.content && c.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+        if (text) return { text, model };
+        tried.push(model + ': jawaban kosong' + (c.finishReason ? ' (' + c.finishReason + ')' : (out.promptFeedback && out.promptFeedback.blockReason ? ' (diblokir: ' + out.promptFeedback.blockReason + ')' : '')));
+        lastErr = fail('Google API', tried.join(' | ')); return null;
+      }
+      const msg = (out.error && out.error.message) || res.status;
+      tried.push(model + ': ' + res.status + ' ' + String(msg).slice(0, 140));
+      lastErr = fail('Google API', tried.join(' | '));
+      if (res.status === 400 && /api key|API_KEY/i.test(String(msg)) || res.status === 401 || res.status === 403) throw lastErr;
+      return null;
+    };
+    for (const model of [cfg.model, 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']) {
+      if (seen.has(model)) continue;
+      const r = await attempt(model); if (r) return r;
+    }
+    try {
+      const lr = await fetch(G + '/models?pageSize=200', { headers: { 'x-goog-api-key': cfg.key } });
+      const ms = ((await lr.json().catch(() => ({}))).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'));
+      const ids = ms.map(m => String(m.name).replace(/^models\//, '')).filter(id => /^gemini/.test(id) && !/embed|image|tts|live|audio|vision|robotics|computer|thinking-exp|exp/.test(id) && !seen.has(id));
+      ids.sort((a, b) => (/flash/.test(b) ? 1 : 0) - (/flash/.test(a) ? 1 : 0));
+      for (const model of ids.slice(0, 6)) { const r = await attempt(model); if (r) return r; }
+    } catch (e) { if (e && e.code === 'api_error') throw e; }
+    throw lastErr || fail('Google API', 'tidak ada model yang bisa dipakai');
+  }
   if (cfg.provider === 'nvidia' || cfg.provider === 'openrouter') {
     const OR = cfg.provider === 'openrouter';
     const BASE = OR ? 'https://openrouter.ai/api/v1' : 'https://integrate.api.nvidia.com/v1';

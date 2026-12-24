@@ -30,7 +30,7 @@ export async function onRequestPost(context) {
       const cfg = await getAiConfig(env);
       if (!cfg) return Response.json({ ok: false, error: 'Belum ada API key.' });
       try {
-        const r = await callAi(cfg, 'Balas singkat.', 'Balas dengan satu kata: OK', 20);
+        const r = await callAi(cfg, 'Balas singkat.', 'Balas dengan satu kata: OK', 4096);
         return Response.json({ ok: true, model: r.model, reply: String(r.text).trim().slice(0, 60) });
       } catch (e) { return Response.json({ ok: false, error: e.message }); }
     }

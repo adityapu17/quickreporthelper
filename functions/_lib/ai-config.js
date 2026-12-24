@@ -43,23 +43,26 @@ export async function callAi(cfg, system, user, maxTokens) {
   const fail = (provider, msg) => { const e = new Error(provider + ': ' + msg); e.code = 'api_error'; e.status = 502; return e; };
   if (cfg.provider === 'nvidia') {
     const models = [cfg.model].concat(NVIDIA_FALLBACKS.filter(m => m !== cfg.model));
-    let lastErr = null;
+    let lastErr = null; const tried = [];
     for (const model of models) {
       const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.key },
-        body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxTokens || 3000, stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
+        body: JSON.stringify({ model, temperature: 0.2, max_tokens: Math.max(maxTokens || 3000, 4096), stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
       });
       const out = await res.json().catch(() => ({}));
       if (res.ok) {
         const msg = ((out.choices || [])[0] || {}).message;
         const text = String(msg && msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
         if (text) return { text, model: out.model || model };
-        lastErr = fail('NVIDIA API', 'model ' + model + ' mengembalikan jawaban kosong');
+        const ch = (out.choices || [])[0] || {};
+        tried.push(model + ': jawaban kosong' + (ch.finish_reason ? ' (finish_reason=' + ch.finish_reason + (msg && msg.reasoning_content ? ', model sempat "berpikir" tapi kehabisan token' : '') + ')' : ''));
+        lastErr = fail('NVIDIA API', tried.join(' | '));
         continue;
       }
       const msg = (out.error && out.error.message) || out.detail || out.title || res.status;
-      lastErr = fail('NVIDIA API', msg);
+      tried.push(model + ': ' + String(msg).slice(0, 160));
+      lastErr = fail('NVIDIA API', tried.join(' | '));
       if (!(res.status === 404 || MODEL_GONE.test(String(msg)))) throw lastErr; // masalah lain (key salah, rate limit): jangan ganti model
     }
     throw lastErr;

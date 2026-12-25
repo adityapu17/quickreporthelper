@@ -89,6 +89,12 @@
       <input type="password" id="apikey" autocomplete="off" placeholder="tempel API key baru (kosongkan = tidak diubah)"></div>
     <div class="field-row"><div class="field-label">Model (opsional)<span class="key" id="modelHint"></span></div>
       <input type="text" id="model" list="modelList" placeholder="kosong = model default"><datalist id="modelList"><option value="gemini-flash-latest"><option value="gemini-2.5-flash"><option value="gemini-2.5-flash-lite"><option value="openrouter/free"><option value="openai/gpt-oss-120b"><option value="openai/gpt-oss-20b"><option value="nvidia/nemotron-3-ultra-550b-a55b"><option value="nvidia/nemotron-3.5-lightning-30b-a3b"><option value="claude-sonnet-5-5"></datalist></div>
+    <div class="field-row"><div class="field-label">Batas token per hari (opsional)<span class="key">untuk hitung sisa jatah</span></div>
+      <input type="number" id="dailyLimit" min="0" step="1000" placeholder="mis. 250000 (lihat batas di akun penyedia)"></div>
+  </div>
+  <div class="card" id="usageCard">
+    <h2>Pemakaian AI</h2>
+    <div id="usageBody" style="font-size:13px; line-height:1.8;"></div>
   </div>
   <div class="save-bar">
     <button class="primary" id="btn-save">Simpan</button>
@@ -108,7 +114,26 @@ function apply(st){
   $('provider').value = st.provider || st.providers[0].id;
   $('keyInfo').textContent = st.hasKey ? 'tersimpan: ' + st.keyHint : 'belum diisi';
   $('srcInfo').textContent = st.hasKey ? (st.source === 'env' ? 'sumber: secret Cloudflare (env)' : 'sumber: pengaturan ini') : '';
+  $('dailyLimit').value = st.dailyLimit || '';
+  renderUsage(st);
   updHint();
+}
+const nf = n => Number(n || 0).toLocaleString('id-ID');
+function renderUsage(st){
+  const u = st.usage, q = st.quota; let h = '';
+  if (q){
+    h += '<div><b>Saldo OpenRouter:</b> ' + (q.remaining != null ? '$' + Number(q.remaining).toFixed(4) + ' tersisa' + (q.limit != null ? ' dari $' + Number(q.limit).toFixed(2) : '') : 'tanpa batas kredit') + ' &middot; terpakai $' + Number(q.usage || 0).toFixed(4) + (q.free ? ' &middot; akun free tier' : '') + '</div>';
+  } else if (st.provider && st.provider !== 'openrouter'){
+    h += '<div style="color:var(--slate-soft);">Penyedia ini tidak menyediakan API sisa kuota, jadi yang ditampilkan adalah pemakaian yang tercatat dari aplikasi ini.</div>';
+  }
+  if (u){
+    const t = u.today, tot = t.in + t.out;
+    h += '<div><b>Hari ini (WIB):</b> ' + nf(t.req) + ' permintaan &middot; ' + nf(t.in) + ' token masuk + ' + nf(t.out) + ' token keluar = <b>' + nf(tot) + '</b> token</div>';
+    if (st.dailyLimit) h += '<div><b>Sisa jatah harian:</b> ' + nf(Math.max(0, st.dailyLimit - tot)) + ' dari ' + nf(st.dailyLimit) + ' token (' + Math.max(0, Math.round((1 - tot / st.dailyLimit) * 100)) + '%)</div>';
+    if (u.days.length > 1) h += '<div style="color:var(--slate-soft);font-size:12px;">7 hari terakhir: ' + u.days.map(d => esc(d.day.slice(5)) + ': ' + nf(d.in + d.out)).join(' &middot; ') + '</div>';
+    h += '<div style="color:var(--slate-soft);font-size:11.5px;">Hanya menghitung pemakaian lewat aplikasi ini; pemakaian dari tempat lain dengan key yang sama tidak ikut terhitung.</div>';
+  }
+  $('usageBody').innerHTML = h || 'Belum ada data.';
 }
 function updHint(){
   const p = ST.providers.find(x => x.id === $('provider').value);
@@ -134,7 +159,7 @@ async function post(body){
 $('btn-save').addEventListener('click', async () => {
   setStatus('Menyimpan...');
   try {
-    const body = { provider: $('provider').value, model: $('model').value.trim() };
+    const body = { provider: $('provider').value, model: $('model').value.trim(), dailyLimit: $('dailyLimit').value };
     if ($('apikey').value.trim()) body.key = $('apikey').value.trim();
     apply(await post(body)); $('apikey').value = '';
     setStatus('Tersimpan ✓'); setTimeout(() => setStatus(''), 2500);
@@ -145,6 +170,7 @@ $('btn-test').addEventListener('click', async () => {
   try {
     const d = await post({ test: true });
     setStatus(d.ok ? 'Koneksi OK ✓ (model ' + d.model + ')' : 'Gagal: ' + d.error, !d.ok);
+    load();
   } catch (e) { setStatus('Error: ' + e.message, true); }
 });
 $('btn-clear').addEventListener('click', async () => {

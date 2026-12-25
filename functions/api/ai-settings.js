@@ -1,7 +1,7 @@
 // Pengaturan API key AI (menu Setting > API Key). Hanya admin.
 // GET  -> { provider, model, hasKey, keyHint, source, providers }   (key tidak pernah dikirim balik)
 // POST -> { provider?, model?, key?, clear?, test? }
-import { PROVIDERS, getAiConfig, setSetting, callAi } from '../_lib/ai-config.js';
+import { PROVIDERS, getAiConfig, getSetting, setSetting, callAi, addUsage, getUsage, getProviderQuota } from '../_lib/ai-config.js';
 
 const adminOnly = (context) => context.data && context.data.role === 'admin'
   ? null : Response.json({ error: 'Hanya admin yang boleh membuka pengaturan API key.' }, { status: 403 });
@@ -11,6 +11,8 @@ async function status(env) {
   return {
     provider: cfg ? cfg.provider : null, model: cfg ? cfg.model : null, hasKey: !!cfg,
     keyHint: cfg ? '••••' + cfg.key.slice(-4) : '', source: cfg ? cfg.source : null,
+    usage: await getUsage(env).catch(() => null), quota: await getProviderQuota(cfg),
+    dailyLimit: Number(await getSetting(env, 'ai_daily_limit').catch(() => 0)) || 0,
     providers: Object.keys(PROVIDERS).map(k => ({ id: k, label: PROVIDERS[k].label, model: PROVIDERS[k].model }))
   };
 }
@@ -31,6 +33,7 @@ export async function onRequestPost(context) {
       if (!cfg) return Response.json({ ok: false, error: 'Belum ada API key.' });
       try {
         const r = await callAi(cfg, 'Balas singkat.', 'Balas dengan satu kata: OK', 4096);
+        await addUsage(env, r.usage);
         return Response.json({ ok: true, model: r.model, reply: String(r.text).trim().slice(0, 60) });
       } catch (e) { return Response.json({ ok: false, error: e.message }); }
     }
@@ -39,6 +42,7 @@ export async function onRequestPost(context) {
       if (b.provider && !PROVIDERS[b.provider]) return Response.json({ error: 'Penyedia tidak dikenal.' }, { status: 400 });
       await setSetting(env, 'ai_provider', b.provider || null);
     }
+    if (b.dailyLimit !== undefined) await setSetting(env, 'ai_daily_limit', Math.max(0, Math.floor(Number(b.dailyLimit) || 0)) || null);
     if (b.model !== undefined) await setSetting(env, 'ai_model', String(b.model || '').trim().slice(0, 120) || null);
     if (b.key !== undefined && String(b.key).trim()) {
       const key = String(b.key).trim();

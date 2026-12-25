@@ -66,7 +66,7 @@ export async function callAi(cfg, system, user, maxTokens) {
       if (res.ok) {
         const c = (out.candidates || [])[0] || {};
         const text = ((c.content && c.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
-        if (text) return { text, model };
+        if (text) { const um = out.usageMetadata || {}; return { text, model, usage: { req: 1, in: um.promptTokenCount || 0, out: (um.candidatesTokenCount || 0) + (um.thoughtsTokenCount || 0) } }; }
         tried.push(model + ': jawaban kosong' + (c.finishReason ? ' (' + c.finishReason + ')' : (out.promptFeedback && out.promptFeedback.blockReason ? ' (diblokir: ' + out.promptFeedback.blockReason + ')' : '')));
         lastErr = fail('Google API', tried.join(' | ')); return null;
       }
@@ -113,7 +113,7 @@ export async function callAi(cfg, system, user, maxTokens) {
       if (res.ok) {
         const ch = (out.choices || [])[0] || {}; const msg = ch.message;
         const text = String(msg && msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-        if (text) return { text, model: out.model || model };
+        if (text) return { text, model: out.model || model, usage: { req: 1, in: (out.usage || {}).prompt_tokens || 0, out: (out.usage || {}).completion_tokens || 0 } };
         tried.push(model + ': jawaban kosong' + (ch.finish_reason ? ' (finish_reason=' + ch.finish_reason + (msg && msg.reasoning_content ? ', model sempat "berpikir" tapi kehabisan token' : '') + ')' : ''));
         lastErr = fail(LABEL, tried.join(' | '));
         return null;
@@ -147,5 +147,34 @@ export async function callAi(cfg, system, user, maxTokens) {
   });
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw fail('Anthropic API', (out.error && out.error.message) || res.status);
-  return { text: (out.content || []).filter(c => c.type === 'text').map(c => c.text).join(''), model: out.model || cfg.model };
+  return { text: (out.content || []).filter(c => c.type === 'text').map(c => c.text).join(''), model: out.model || cfg.model, usage: { req: 1, in: (out.usage || {}).input_tokens || 0, out: (out.usage || {}).output_tokens || 0 } };
+}
+
+// ---- Pemakaian token (dihitung dari respons API; disimpan per hari WIB di app_settings) ----
+const wibDay = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+export async function addUsage(env, u) {
+  if (!u) return;
+  try {
+    const k = 'ai_usage_' + wibDay();
+    let cur = {}; try { cur = JSON.parse(await getSetting(env, k) || '{}'); } catch (e) {}
+    cur.req = (cur.req || 0) + (u.req || 0); cur.in = (cur.in || 0) + (u.in || 0); cur.out = (cur.out || 0) + (u.out || 0);
+    await setSetting(env, k, JSON.stringify(cur));
+  } catch (e) { /* pencatatan tidak boleh menggagalkan penilaian */ }
+}
+export async function getUsage(env) {
+  await ensureSettings(env);
+  const rows = (await env.DB.prepare("SELECT key, value FROM app_settings WHERE key LIKE 'ai_usage_%' ORDER BY key DESC LIMIT 7").all()).results || [];
+  const days = rows.map(r => { let v = {}; try { v = JSON.parse(r.value); } catch (e) {} return { day: r.key.slice(9), req: v.req || 0, in: v.in || 0, out: v.out || 0 }; });
+  const today = days.find(d => d.day === wibDay()) || { day: wibDay(), req: 0, in: 0, out: 0 };
+  return { today, days };
+}
+// Sisa saldo asli hanya tersedia di OpenRouter (GET /key). Penyedia lain tidak menyediakan API sisa kuota.
+export async function getProviderQuota(cfg) {
+  if (!cfg || cfg.provider !== 'openrouter') return null;
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { authorization: 'Bearer ' + cfg.key } });
+    const d = (await r.json().catch(() => ({}))).data;
+    if (!r.ok || !d) return null;
+    return { usage: d.usage, limit: d.limit, remaining: d.limit_remaining, free: d.is_free_tier };
+  } catch (e) { return null; }
 }

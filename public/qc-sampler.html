@@ -754,7 +754,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       to: findCol(hd, ['to_id']),
       rt: findCol(hd, ['response_time']),
       chan: findCol(hd, [colCfg.detail_channel_name, 'channel_name']),
-      agent: findCol(hd, ['created_by_name', 'agent_name', 'agent', 'nama_agent'])
+      agent: findCol(hd, [colCfg.detail_agent, 'created_by_name', 'agent_name', 'agent', 'nama_agent', 'created_by', 'handled_by', 'sender_name', 'from_name', 'user_name', 'operator'])
     };
     const miss = [['session_id', ix.sess], ['message', ix.msg], ['action_type', ix.act], ['from_id', ix.from]].filter(x => x[1] === -1).map(x => x[0]);
     if (miss.length) throw new Error('Kolom tidak ditemukan di file: ' + miss.join(', '));
@@ -775,7 +775,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       const ins = o.msgs.filter(m => m.action === 'IN'), outs = o.msgs.filter(m => m.action === 'OUT');
       o.contacts = Array.from(new Set(ins.map(m => m.from).concat(o.msgs.map(m => m.to)).filter(Boolean)));
       o.customer = (ins.find(m => m.from) || {}).from || '';
-      const ag = new Set(); outs.forEach(m => { const a = m.agent || m.from; if (a) ag.add(a); }); o.agents = Array.from(ag);
+      const ag = new Set(); outs.forEach(m => { const a = agName(m); if (a) ag.add(a); }); o.agents = Array.from(ag);
       o.channel = (o.msgs.find(m => m.chan) || {}).chan || '';
       o.start = o.msgs[0]; o.end = o.msgs[o.msgs.length - 1];
       o.sortMs = o.start && o.start.t ? o.start.t.getTime() : 0;
@@ -789,19 +789,24 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
   const fmtD = m => m.t ? m.t.getFullYear() + '-' + p2(m.t.getMonth() + 1) + '-' + p2(m.t.getDate()) : '';
   const fmtDT = m => (fmtD(m) ? fmtD(m) + ' ' : '') + fmtT(m);
   const dayNameD = m => m.t ? ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][m.t.getDay()] : '';
+  const agName = m => m.action === 'OUT' ? (m.agent || m.from || '') : '';
   const agentOf = o => o.agents.length ? o.agents.join(', ') : '(tanpa nama)';
   async function onDetailFile(file){
     const info = $('tapFileInfo'); if (!file) return;
-    info.textContent = 'Memproses ' + file.name + '…';
+    const SPIN = '<span style="display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--teal);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:8px;"></span>';
+    info.innerHTML = SPIN + 'Membaca <b>' + esc(file.name) + '</b>… file besar bisa butuh beberapa detik, mohon tunggu.';
+    $('tapDropMain').textContent = 'Memproses ' + file.name + '…';
+    $('tapDrop').style.opacity = '.6'; $('tapDrop').style.pointerEvents = 'none';
     try {
       const buf = await file.arrayBuffer();
-      await new Promise(r => setTimeout(r, 30));
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 80))); // beri waktu browser menampilkan loading sebelum parsing berat
       const r = parseDetail(buf);
       SESS = r.sessions; evalCache.clear();
       $('tapDropMain').textContent = file.name;
       info.innerHTML = '<b>' + esc(file.name) + '</b>: ' + r.n.toLocaleString('id-ID') + ' pesan dalam ' + r.sessions.length.toLocaleString('id-ID') + ' session.';
       if (lastQ) doSearch();
-    } catch (e) { SESS = null; info.innerHTML = '<span style="color:var(--red)">Gagal membaca file: ' + esc(e.message) + '</span>'; }
+    } catch (e) { SESS = null; $('tapDropMain').textContent = 'Klik atau drop file Detail Interaction di sini'; info.innerHTML = '<span style="color:var(--red)">Gagal membaca file: ' + esc(e.message) + '</span>'; }
+    finally { $('tapDrop').style.opacity = ''; $('tapDrop').style.pointerEvents = ''; }
   }
 
   // ---------- 2. pencarian langsung di file ----------
@@ -868,13 +873,18 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       (dur !== null ? '<span>Durasi <b>' + (dur >= 3600 ? Math.floor(dur / 3600) + ' jam ' : '') + Math.floor(dur % 3600 / 60) + ' mnt ' + dur % 60 + ' dtk</b></span>' : '') + '</div>';
     h += '<div class="bubbles">' + o.msgs.map(m => {
       const isIn = m.action === 'IN';
-      return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' : m.action === 'OUT' ? 'Agent' + (m.agent || m.from ? ' (' + esc(m.agent || m.from) + ')' : '') : esc(m.action || '?')) + ' &middot; ' + esc(fmtDT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
+      return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' : m.action === 'OUT' ? 'Agent' + (agName(m) ? ' (' + esc(agName(m)) + ')' : '') : esc(m.action || '?')) + ' &middot; ' + esc(fmtDT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
     }).join('') + '</div>';
     h += '<div style="margin-top:10px;"><button class="ghost" id="btnCopyPrompt" type="button">Copy Prompt QA (manual)</button></div>';
     $('tapDetail').innerHTML = h;
     $('btnCopyPrompt').onclick = async () => { const ok2 = await copyText(ta.value.trim() + '\n\n' + dataBlock(o) + '\n\nd'); toast(ok2 ? 'Prompt QA + data tersalin' : 'Gagal menyalin', !ok2); };
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    runEval(o, false);
+    showEvalGate(o);
+  }
+  function showEvalGate(o){
+    if (evalCache.has(o.key)){ renderEval(o, evalCache.get(o.key)); return; }
+    $('tapEval').innerHTML = '<div class="score-bar"><b style="font-size:14.5px;">Penilaian QC</b><span>Belum dinilai. Cek isi percakapan di atas dulu, lalu klik tombol untuk meminta AI menilai.</span><span style="margin-left:auto;"><button class="primary" id="btnCheckQ" type="button">Check Quality</button></span></div>';
+    $('btnCheckQ').onclick = () => runEval(o, false);
   }
 
   function dataBlock(o){
@@ -888,7 +898,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     L.push('Pesan terakhir (end session): ' + fmtDT(o.end));
     L.push(''); L.push('=== PERCAKAPAN (session ' + o.key + ', urut dari pesan pertama sampai terakhir) ===');
     o.msgs.forEach(m => {
-      const who = m.action === 'IN' ? 'PELANGGAN' : m.action === 'OUT' ? 'AGENT' : (m.action || '?');
+      const who = m.action === 'IN' ? 'PELANGGAN' : m.action === 'OUT' ? 'AGENT' + (agName(m) ? ' [' + agName(m) + ']' : '') : (m.action || '?');
       let tx = m.text || '(kosong)'; if (tx.length > 6000) tx = tx.slice(0, 6000) + ' …[dipotong]';
       L.push('[' + fmtDT(m) + '] ' + who + (m.rt != null && m.action === 'OUT' ? ' (response time ' + m.rt + ')' : '') + ':'); L.push(tx);
     });

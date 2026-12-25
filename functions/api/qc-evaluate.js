@@ -3,7 +3,7 @@
 // Penyedia & API key diatur di menu Setting > API Key (functions/_lib/ai-config.js); fallback ke secret env
 // NVIDIA_API_KEY / ANTHROPIC_API_KEY. JANGAN menulis API key di kode / repo.
 // Isi percakapan HANYA dikirim ke penyedia AI untuk penilaian ini; tidak disimpan di database Intan.
-import { getAiConfig, callAi } from '../_lib/ai-config.js';
+import { getAiConfig, callAi, addUsage } from '../_lib/ai-config.js';
 
 const MAX_DATA = 60000, MAX_TEMPLATE = 12000;
 const KEYS = ['greeting', 'nama_pelanggan', 'bahasa', 'probing', 'listening', 'empati', 'closing_rt'];
@@ -54,6 +54,7 @@ export async function onRequestPost(context) {
     if (data.length > MAX_DATA) return Response.json({ error: 'Percakapan terlalu panjang untuk dinilai (' + data.length + ' karakter).' }, { status: 413 });
 
     const ai = await callAi(cfg, template + FORMAT, data + '\n\nd', 3000);
+    await addUsage(env, ai.usage);
     const text = ai.text, model = ai.model;
     const result = parseJson(text);
     const byKey = {}; (result.criteria || []).forEach(c => { if (c && c.key) byKey[c.key] = c; });

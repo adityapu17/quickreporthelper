@@ -300,20 +300,44 @@
 
   <div id="tab-tapping" style="display:none;">
     <div class="card">
-      <h2><span class="step">01</span>Upload Detail Interaction</h2>
+      <h2><span class="step">01</span>Sumber Data Detail Interaction</h2>
       <div class="body">
         <p class="note">Upload file <b>Detail Interaction</b> mentah (kolom <code>session_id</code>, <code>action_type</code>, <code>date_received</code>, <code>message</code>, <code>from_id</code>, <code>response_time</code>). Pencarian dilakukan langsung di file ini, diproses di browser dan tidak masuk database.</p>
+        <div class="pill-row" id="tapSrc" style="margin-bottom:12px;">
+          <button type="button" class="pill active" data-src="file">Upload Excel</button>
+          <button type="button" class="pill" data-src="db">Pakai data di database</button>
+        </div>
+        <div id="tapSrcDb" style="display:none;">
+          <div class="tap-form">
+            <label class="tap-f">Bulan
+              <select id="tapDbMonth"></select>
+            </label>
+            <div id="tapDbInfo" class="note" style="margin:0 0 4px;"></div>
+          </div>
+          <p class="note" style="margin-top:10px;">Hemat kuota: memilih bulan tidak membaca database sama sekali. Kuota baru terpakai saat Cari (hanya baris customer itu) dan saat klik session (1 baris). Pencarian di mode ini harus nomor HP lengkap atau email lengkap.</p>
+        </div>
         <label class="dropzone" id="tapDrop" style="padding:20px;">
           <div class="main" id="tapDropMain">Klik atau drop file Detail Interaction di sini</div>
           <div class="sub">.xlsx / .xls / .csv</div>
           <input type="file" id="tapFile" accept=".xlsx,.xls,.csv">
         </label>
         <div id="tapFileInfo" class="note" style="margin:10px 0 0;"></div>
+        <div id="tapSaveBox" style="display:none; margin-top:12px; padding:12px 14px; border:1px dashed var(--line); border-radius:8px;">
+          <div style="font-size:12.5px; font-weight:600; margin-bottom:8px;">Simpan file ini ke database supaya bulan ini bisa dipakai tanpa upload ulang</div>
+          <div class="tap-form">
+            <label class="tap-f">Bulan
+              <input type="month" id="tapSaveMonth">
+            </label>
+            <button class="ghost" id="btnTapSave" type="button">Simpan ke database</button>
+            <span id="tapSaveStatus" class="note" style="margin:0;"></span>
+          </div>
+          <div class="note" style="margin:8px 0 0;">1 session = 1 baris (bukan 1 baris per pesan). Menyimpan ulang bulan yang sama menggantikan data lama. Hanya admin.</div>
+        </div>
       </div>
     </div>
 
     <div class="card">
-      <h2><span class="step">02</span>Cari Customer di File</h2>
+      <h2><span class="step">02</span>Cari Customer</h2>
       <div class="body">
         <div class="tap-form">
           <label class="tap-f tap-grow">No HP / Email customer
@@ -754,6 +778,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       to: findCol(hd, ['to_id']),
       rt: findCol(hd, ['response_time']),
       chan: findCol(hd, [colCfg.detail_channel_name, 'channel_name']),
+      cust: findCol(hd, [colCfg.detail_customer_name, 'customer_name', 'nama_customer', 'nama_pelanggan', 'contact_name', 'customer', 'sender_name', 'from_name', 'user_name', 'name']),
       agent: findCol(hd, [colCfg.detail_agent, 'created_by_name', 'agent_name', 'agent', 'nama_agent', 'created_by', 'handled_by', 'sender_name', 'from_name', 'user_name', 'operator'])
     };
     const miss = [['session_id', ix.sess], ['message', ix.msg], ['action_type', ix.act], ['from_id', ix.from]].filter(x => x[1] === -1).map(x => x[0]);
@@ -765,7 +790,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       const d = ix.date !== -1 ? row[ix.date] : null;
       const m = { t: d instanceof Date ? d : null, tRaw: d instanceof Date ? null : (d == null ? '' : String(d)), action: String(row[ix.act] == null ? '' : row[ix.act]).trim().toUpperCase(),
         text: htmlToText(row[ix.msg]), from: cell(row, ix.from), to: cell(row, ix.to), rt: ix.rt !== -1 && row[ix.rt] != null && row[ix.rt] !== '' ? row[ix.rt] : null,
-        chan: cell(row, ix.chan).toLowerCase(), agent: cell(row, ix.agent), idx: r };
+        chan: cell(row, ix.chan).toLowerCase(), agent: cell(row, ix.agent), cname: cell(row, ix.cust), idx: r };
       let o = map.get(sk); if (!o){ o = { key: sk, msgs: [] }; map.set(sk, o); }
       o.msgs.push(m); n++;
     }
@@ -775,6 +800,8 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       const ins = o.msgs.filter(m => m.action === 'IN'), outs = o.msgs.filter(m => m.action === 'OUT');
       o.contacts = Array.from(new Set(ins.map(m => m.from).concat(o.msgs.map(m => m.to)).filter(Boolean)));
       o.customer = (ins.find(m => m.from) || {}).from || '';
+      o.cname = (ins.find(m => m.cname) || {}).cname || '';
+      o.nmsg = o.msgs.length; { const fi = ins[0]; o.pv = fi ? fi.text.replace(/\s+/g, ' ').slice(0, 140) : ''; }
       const ag = new Set(); outs.forEach(m => { const a = agName(m); if (a) ag.add(a); }); o.agents = Array.from(ag);
       o.channel = (o.msgs.find(m => m.chan) || {}).chan || '';
       o.start = o.msgs[0]; o.end = o.msgs[o.msgs.length - 1];
@@ -804,21 +831,39 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
       SESS = r.sessions; evalCache.clear();
       $('tapDropMain').textContent = file.name;
       info.innerHTML = '<b>' + esc(file.name) + '</b>: ' + r.n.toLocaleString('id-ID') + ' pesan dalam ' + r.sessions.length.toLocaleString('id-ID') + ' session.';
+      prepSave();
       if (lastQ) doSearch();
     } catch (e) { SESS = null; $('tapDropMain').textContent = 'Klik atau drop file Detail Interaction di sini'; info.innerHTML = '<span style="color:var(--red)">Gagal membaca file: ' + esc(e.message) + '</span>'; }
     finally { $('tapDrop').style.opacity = ''; $('tapDrop').style.pointerEvents = ''; }
   }
 
   // ---------- 2. pencarian langsung di file ----------
-  let HITS = [], lastQ = '', agentSel = '', selKey = null;
+  let HITS = [], lastQ = '', agentSel = '', selKey = null, srcMode = 'file', dbYm = '';
   const normPhone = x => String(x).replace(/\D/g, '').replace(/^(62|0)/, '');
   function matchSession(o, q){
     if (q.indexOf('@') !== -1) return o.msgs.some(m => (m.from + ' ' + m.to).toLowerCase().indexOf(q) !== -1);
     const d = normPhone(q); if (d.length < 6) return false;
     return o.contacts.some(c => { const x = normPhone(c); return x.length >= 6 && x.endsWith(d); });
   }
+  function toSessObj(x){
+    const msg = t => ({ t: t ? new Date(t) : null, tRaw: '' });
+    return { key: x.sid, channel: x.ch || '', customer: x.cust || '', cname: x.cname || '', agents: x.ag || [], start: msg(x.t0), end: msg(x.t1), nmsg: x.n, pv: x.pv || '', sortMs: x.t0 || 0, msgs: null };
+  }
+  async function doSearchDb(q){
+    const err = $('tapError');
+    if (!dbYm){ err.textContent = 'Pilih bulan dulu (langkah 1).'; err.style.display = 'block'; return; }
+    lastQ = q; agentSel = ''; selKey = null; $('tapDetailCard').style.display = 'none';
+    $('btnTapSearch').disabled = true; $('btnTapSearch').textContent = 'Mencari…';
+    try {
+      const r = await fetch('/api/qc-conv?ym=' + encodeURIComponent(dbYm) + '&q=' + encodeURIComponent(q));
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
+      HITS = d.sessions.map(toSessObj); renderAgents(); renderList();
+    } catch (e) { err.textContent = e.message; err.style.display = 'block'; }
+    finally { $('btnTapSearch').disabled = false; $('btnTapSearch').textContent = 'Cari'; }
+  }
   function doSearch(){
     const q = $('tapQ').value.trim().toLowerCase();
+    if (srcMode === 'db'){ $('tapError').style.display = 'none'; if (!q){ $('tapError').textContent = 'Isi nomor HP atau email customer dulu.'; $('tapError').style.display = 'block'; return; } return doSearchDb(q); }
     const err = $('tapError'); err.style.display = 'none';
     if (!SESS){ err.textContent = 'Upload file Detail Interaction dulu (langkah 1).'; err.style.display = 'block'; return; }
     if (!q){ err.textContent = 'Isi nomor HP atau email customer dulu.'; err.style.display = 'block'; return; }
@@ -849,31 +894,43 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     $('tapNote').innerHTML = '';
     if (!vis.length){ $('tapList').innerHTML = '<div class="empty-note">Tidak ada session di file ini untuk kontak tersebut.</div>'; return; }
     $('tapList').innerHTML = vis.map(o => {
-      const firstIn = o.msgs.find(m => m.action === 'IN'), pv = firstIn ? firstIn.text.replace(/\s+/g, ' ').slice(0, 140) : '';
+      const pv = o.pv || '';
       return '<div class="tap-item' + (o.key === selKey ? ' sel' : '') + '" data-k="' + esc(o.key) + '"><div class="top"><div><div class="when">' + esc(dayNameD(o.start)) + ', ' + esc(fmtD(o.start)) + ' &middot; ' + esc(fmtT(o.start)) + ' &rarr; ' + esc(fmtT(o.end)) + '</div>' +
-        '<div class="cat">' + (o.channel ? '<span class="chan-chip">' + esc(o.channel) + '</span>' : '') + (pv ? esc(pv) + (firstIn.text.length > 140 ? '…' : '') : '') + '</div></div>' +
-        '<div class="meta" style="margin:0;text-align:right;">Agent: <b>' + esc(agentOf(o)) + '</b><br>' + o.msgs.length + ' pesan</div></div>' +
-        '<div class="meta">Session ' + esc(o.key) + ' &middot; ' + esc(o.customer) + '</div></div>';
+        '<div class="cat">' + (o.channel ? '<span class="chan-chip">' + esc(o.channel) + '</span>' : '') + (pv ? esc(pv) + (pv.length >= 140 ? '…' : '') : '') + '</div></div>' +
+        '<div class="meta" style="margin:0;text-align:right;">Agent: <b>' + esc(agentOf(o)) + '</b><br>' + o.nmsg + ' pesan</div></div>' +
+        '<div class="meta">Session ' + esc(o.key) + ' &middot; ' + (o.cname ? esc(o.cname) + ' &middot; ' : '') + esc(o.customer) + '</div></div>';
     }).join('');
   }
   $('tapList').addEventListener('click', e => { const el = e.target.closest('.tap-item'); if (el) selectItem(el.dataset.k); });
 
   // ---------- 3. detail session (urut dari pesan pertama sampai terakhir) ----------
   const evalCache = new Map(); // session key -> hasil penilaian
-  const sessOf = k => (SESS || []).find(o => o.key === k);
-  function selectItem(k){
+  const sessOf = k => HITS.find(o => o.key === k) || (SESS || []).find(o => o.key === k);
+  async function ensureMsgs(o){
+    if (o.msgs) return;
+    const r = await fetch('/api/qc-conv?ym=' + encodeURIComponent(dbYm) + '&id=' + encodeURIComponent(o.key));
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
+    o.msgs = d.msgs.map((x, i) => ({ action: x[0], t: x[1] ? new Date(x[1]) : null, tRaw: x[2] || '', text: x[3] || '', from: x[4] || '', to: '', agent: x[5] || '', rt: x[6], chan: o.channel, idx: i }));
+    o.start = o.msgs[0]; o.end = o.msgs[o.msgs.length - 1];
+  }
+  async function selectItem(k){
     const o = sessOf(k); if (!o) return;
     selKey = k;
+    if (!o.msgs){
+      $('tapDetailCard').style.display = ''; $('tapDetail').innerHTML = '<div class="empty-note">Memuat percakapan…</div>'; $('tapEval').innerHTML = '';
+      try { await ensureMsgs(o); } catch (e) { $('tapDetail').innerHTML = '<div class="error-box" style="display:block;">Gagal memuat: ' + esc(e.message) + '</div>'; return; }
+      if (selKey !== k) return;
+    }
     document.querySelectorAll('#tapList .tap-item').forEach(el => el.classList.toggle('sel', el.dataset.k === k));
     const card = $('tapDetailCard'); card.style.display = '';
     const first = o.start, last = o.end;
     const dur = first.t && last.t ? Math.round((last.t - first.t) / 1000) : null;
-    let h = '<div class="meta" style="margin-top:0;font-size:13px;">' + (o.channel ? '<span class="chan-chip">' + esc(o.channel) + '</span>' : '') + 'Agent: <b>' + esc(agentOf(o)) + '</b> &middot; Customer: <b>' + esc(o.customer || '-') + '</b></div>';
-    h += '<div class="score-bar" style="margin-top:12px;"><span><b>' + o.msgs.length + '</b> pesan &middot; session <b>' + esc(o.key) + '</b></span><span>Awal masuk <b>' + esc(fmtDT(first)) + '</b></span><span>Selesai <b>' + esc(fmtDT(last)) + '</b></span>' +
+    let h = '<div class="meta" style="margin-top:0;font-size:13px;">' + (o.channel ? '<span class="chan-chip">' + esc(o.channel) + '</span>' : '') + 'Agent: <b>' + esc(agentOf(o)) + '</b> &middot; Customer: <b>' + (o.cname ? esc(o.cname) + '</b> (' + esc(o.customer || '-') + ')' : esc(o.customer || '-') + '</b>') + '</div>';
+    h += '<div class="score-bar" style="margin-top:12px;"><span><b>' + o.nmsg + '</b> pesan &middot; session <b>' + esc(o.key) + '</b></span><span>Awal masuk <b>' + esc(fmtDT(first)) + '</b></span><span>Selesai <b>' + esc(fmtDT(last)) + '</b></span>' +
       (dur !== null ? '<span>Durasi <b>' + (dur >= 3600 ? Math.floor(dur / 3600) + ' jam ' : '') + Math.floor(dur % 3600 / 60) + ' mnt ' + dur % 60 + ' dtk</b></span>' : '') + '</div>';
     h += '<div class="bubbles">' + o.msgs.map(m => {
       const isIn = m.action === 'IN';
-      return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' : m.action === 'OUT' ? 'Agent' + (agName(m) ? ' (' + esc(agName(m)) + ')' : '') : esc(m.action || '?')) + ' &middot; ' + esc(fmtDT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
+      return '<div class="bub ' + (isIn ? 'in' : 'out') + '"><div class="bh">' + (isIn ? 'Pelanggan' + (o.cname ? ' (' + esc(o.cname) + ')' : '') : m.action === 'OUT' ? 'Agent' + (agName(m) ? ' (' + esc(agName(m)) + ')' : '') : esc(m.action || '?')) + ' &middot; ' + esc(fmtDT(m)) + (m.rt != null && !isIn ? ' &middot; RT ' + esc(m.rt) : '') + '</div><div class="bt">' + esc(m.text || '(kosong)') + '</div></div>';
     }).join('') + '</div>';
     h += '<div style="margin-top:10px;"><button class="ghost" id="btnCopyPrompt" type="button">Copy Prompt QA (manual)</button></div>';
     $('tapDetail').innerHTML = h;
@@ -891,6 +948,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     const L = [];
     L.push('=== DATA INTERAKSI (dari file Detail Interaction) ===');
     L.push('Nama Akun Sistem Agent: ' + agentOf(o));
+    L.push('Nama Pelanggan: ' + (o.cname || '(tidak ada di data)'));
     L.push('Pelanggan: ' + (o.customer || '-') + ' via ' + (o.channel || '-'));
     L.push('Tanggal Interaksi: ' + fmtD(o.start) + ' (' + dayNameD(o.start) + ')');
     L.push('Pesan pertama masuk: ' + fmtDT(o.start));
@@ -898,7 +956,7 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     L.push('Pesan terakhir (end session): ' + fmtDT(o.end));
     L.push(''); L.push('=== PERCAKAPAN (session ' + o.key + ', urut dari pesan pertama sampai terakhir) ===');
     o.msgs.forEach(m => {
-      const who = m.action === 'IN' ? 'PELANGGAN' : m.action === 'OUT' ? 'AGENT' + (agName(m) ? ' [' + agName(m) + ']' : '') : (m.action || '?');
+      const who = m.action === 'IN' ? 'PELANGGAN' + (o.cname ? ' [' + o.cname + ']' : '') : m.action === 'OUT' ? 'AGENT' + (agName(m) ? ' [' + agName(m) + ']' : '') : (m.action || '?');
       let tx = m.text || '(kosong)'; if (tx.length > 6000) tx = tx.slice(0, 6000) + ' …[dipotong]';
       L.push('[' + fmtDT(m) + '] ' + who + (m.rt != null && m.action === 'OUT' ? ' (response time ' + m.rt + ')' : '') + ':'); L.push(tx);
     });
@@ -996,6 +1054,64 @@ document.getElementById('btnCopySamples').addEventListener('click', async () => 
     $('btnEvRe').onclick = () => runEval(o, true);
   }
 
+  // ---------- sumber data: upload Excel / database ----------
+  async function loadMonths(){
+    const sel = $('tapDbMonth'), info = $('tapDbInfo');
+    if (sel.dataset.loaded) return;
+    try {
+      const r = await fetch('/api/qc-conv?list=1'); const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status);
+      sel.dataset.loaded = '1'; sel.dataset.rows = JSON.stringify(d.months);
+      sel.innerHTML = d.months.length ? '<option value="">-- pilih bulan --</option>' + d.months.map(m => '<option value="' + esc(m.ym) + '">' + esc(m.ym) + ' (' + m.n.toLocaleString('id-ID') + ' session)</option>').join('') : '<option value="">(belum ada data tersimpan)</option>';
+      if (!d.months.length) info.textContent = 'Belum ada bulan yang disimpan. Upload Excel dulu, lalu klik "Simpan ke database".';
+    } catch (e) { info.textContent = 'Gagal memuat daftar bulan: ' + e.message; }
+  }
+  $('tapDbMonth').addEventListener('change', () => {
+    dbYm = $('tapDbMonth').value; HITS = []; selKey = null; evalCache.clear();
+    $('tapAgentBox').style.display = 'none'; $('tapResultCard').style.display = 'none'; $('tapDetailCard').style.display = 'none';
+    const row = (JSON.parse($('tapDbMonth').dataset.rows || '[]')).find(m => m.ym === dbYm);
+    $('tapDbInfo').textContent = row ? 'Disimpan ' + String(row.saved_at || '').slice(0, 16).replace('T', ' ') + ' UTC' : '';
+  });
+  function setSrc(m){
+    srcMode = m; HITS = []; selKey = null; evalCache.clear(); lastQ = '';
+    document.querySelectorAll('#tapSrc [data-src]').forEach(b => b.classList.toggle('active', b.dataset.src === m));
+    $('tapSrcDb').style.display = m === 'db' ? '' : 'none';
+    $('tapDrop').style.display = $('tapFileInfo').style.display = m === 'file' ? '' : 'none';
+    $('tapSaveBox').style.display = m === 'file' && SESS ? '' : 'none';
+    $('tapAgentBox').style.display = 'none'; $('tapResultCard').style.display = 'none'; $('tapDetailCard').style.display = 'none'; $('tapError').style.display = 'none';
+    if (m === 'db') loadMonths();
+  }
+  $('tapSrc').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) setSrc(b.dataset.src); });
+  function prepSave(){
+    if (!SESS || !SESS.length) return;
+    const cnt = {}; SESS.forEach(o => { if (o.start && o.start.t) { const k = o.start.t.getFullYear() + '-' + p2(o.start.t.getMonth() + 1); cnt[k] = (cnt[k] || 0) + 1; } });
+    const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; if (top) $('tapSaveMonth').value = top;
+    $('tapSaveBox').style.display = ''; $('tapSaveStatus').textContent = '';
+  }
+  $('btnTapSave').addEventListener('click', async () => {
+    const ym = $('tapSaveMonth').value, st = $('tapSaveStatus');
+    if (!SESS) return; if (!/^\d{4}-\d{2}$/.test(ym)){ st.textContent = 'Pilih bulan dulu.'; return; }
+    if (!confirm('Simpan ' + SESS.length.toLocaleString('id-ID') + ' session ke bulan ' + ym + '? Data bulan itu yang lama akan diganti.')) return;
+    const btn = $('btnTapSave'); btn.disabled = true;
+    const toRow = o => ({ sid: o.key, ch: o.channel, cust: o.customer, cname: o.cname, ag: o.agents, pv: o.pv,
+      msgs: o.msgs.map(m => [m.action, m.t ? m.t.getTime() : 0, m.tRaw || '', m.text, m.from, m.agent, m.rt]) });
+    try {
+      let batch = [], size = 0, done = 0, first = true;
+      const flush = async (last) => {
+        const r = await fetch('/api/qc-conv', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ym, reset: first, sessions: batch, done: last }) });
+        const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(r.status === 403 ? 'Hanya admin yang boleh menyimpan.' : (d.error || ('Error ' + r.status)));
+        done += batch.length; first = false; batch = []; size = 0;
+        st.textContent = 'Menyimpan… ' + done.toLocaleString('id-ID') + ' / ' + SESS.length.toLocaleString('id-ID');
+      };
+      for (let i = 0; i < SESS.length; i++){
+        const row = toRow(SESS[i]); batch.push(row); size += row.msgs.reduce((a, m) => a + (m[3] ? m[3].length : 0) + 40, 0);
+        if (size > 700000 || batch.length >= 150) await flush(false);
+      }
+      await flush(true);
+      st.textContent = '✓ Tersimpan: ' + SESS.length.toLocaleString('id-ID') + ' session di bulan ' + ym + '.';
+      $('tapDbMonth').dataset.loaded = '';
+    } catch (e) { st.textContent = 'Gagal: ' + e.message; }
+    finally { btn.disabled = false; }
+  });
   $('tapFile').addEventListener('change', e => onDetailFile(e.target.files[0]));
   $('btnTapSearch').addEventListener('click', doSearch);
   $('tapQ').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });

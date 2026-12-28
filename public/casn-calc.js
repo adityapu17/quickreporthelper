@@ -125,7 +125,7 @@ var CasnCalc = (function () {
       };
     });
     var base = {
-      start: CASN_START, end: null, periods: 0, source: 'upload',
+      start: CASN_START, end: null, periods: 1, source: 'upload', // periods: 1 supaya halaman tidak menampilkan pesan "belum ada data database"
       allInteractions: { total: 0, byChannel: {} },
       interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [], daily: [] },
       tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], list: [] },

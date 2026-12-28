@@ -150,6 +150,8 @@
 <body data-section="casn">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="/shell.js"></script>
+<script src="/raw-parsers.js"></script>
+<script src="/casn-calc.js"></script>
 <script src="/insight-lib.js"></script>
 <header>
   <div>
@@ -164,6 +166,29 @@
 </header>
 
 <div class="wrap">
+  <div class="card"><div class="card-body" id="src-panel">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <b style="font-size:13px;">Sumber data</b>
+      <div class="tabs" style="margin:0;border:none">
+        <button type="button" class="tab on" data-src="db">Database</button>
+        <button type="button" class="tab" data-src="upload">Upload 3 raw</button>
+      </div>
+      <span id="src-note" style="font-size:12px;color:var(--slate-soft)">Memakai bulan yang tersimpan di database.</span>
+    </div>
+    <div id="up-box" hidden style="margin-top:12px;">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px;">
+        <label class="up-slot"><b>1. Ticket</b><span>Raw ticket (boleh lebih dari 1 file, mis. Nov + Des)</span><input type="file" id="up-ticket" accept=".xlsx,.xls" multiple></label>
+        <label class="up-slot"><b>2. Detail Interaction (non-voice)</b><span>Untuk response time &amp; SL</span><input type="file" id="up-detail" accept=".xlsx,.xls" multiple></label>
+        <label class="up-slot"><b>3. Detail Interaction Voice</b><span>Untuk SCR &amp; AHT voice</span><input type="file" id="up-voice" accept=".xlsx,.xls" multiple></label>
+      </div>
+      <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn" id="up-go" style="font-weight:700">Hitung CASN dari file</button>
+        <span id="up-status" style="font-size:12.5px;color:var(--slate-soft)"></span>
+      </div>
+      <div style="font-size:11.5px;color:var(--slate-soft);margin-top:6px">Data hanya diproses di browser ini dan tidak disimpan ke database (hilang kalau halaman di-refresh). File Ticket wajib; dua lainnya opsional. Nomor tiket yang sama hanya dihitung sekali.</div>
+    </div>
+  </div></div>
+  <style>.up-slot{display:flex;flex-direction:column;gap:4px;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:12.5px;cursor:pointer}.up-slot span{color:var(--slate-soft);font-size:11.5px}.up-slot input{font-size:12px}</style>
   <div class="card"><div class="card-body" id="banner"><span class="spinner"></span>Memuat data CASN...</div></div>
 
   <div class="tabs" role="tablist">
@@ -211,6 +236,77 @@ async function load(){
   }
 }
 
+// ---------------------------------------------------------------- Sumber data: database / upload 3 raw
+let srcMode = 'db', upload = null; // upload = { gaps, voice } setelah file diproses
+async function slaFetch(q){
+  if (srcMode === 'upload' && upload) {
+    const p = Object.fromEntries(q.entries());
+    return { res: { ok: true, status: 200 }, j: CasnCalc.sla(upload.gaps, Object.assign({}, p, { late: p.late === '1' })) };
+  }
+  const res = await fetch('/api/casn-sla?' + q.toString());
+  return { res, j: await res.json() };
+}
+function setSrc(m){
+  srcMode = m;
+  document.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === m));
+  $('up-box').hidden = m !== 'upload';
+  $('src-note').textContent = m === 'upload' ? 'Menghitung dari file yang diupload di bawah (tanpa database).' : 'Memakai bulan yang tersimpan di database.';
+  fFrom = ''; fTo = ''; sla.res = null; sla.seq++;
+  if (m === 'db') { $('banner').innerHTML = '<span class="spinner"></span>Memuat data CASN...'; load(); }
+  else if (upload && upload.data) { data = upload.data; render(); }
+  else { data = null; $('banner').innerHTML = '<div class="banner"><span class="pill">Upload</span><span class="b-main">Pilih file raw di atas, lalu klik "Hitung CASN dari file".</span></div>'; $('tab-int').innerHTML = ''; $('tab-tix').innerHTML = ''; }
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (b && b.dataset.src !== srcMode) setSrc(b.dataset.src); });
+const readBuf = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('Gagal membaca ' + f.name)); r.readAsArrayBuffer(f); });
+const tick = () => new Promise(r => setTimeout(r, 40));
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('#up-go')) return;
+  const st = $('up-status'), btn = $('up-go');
+  const SPIN = '<span class="spinner" style="margin-right:6px"></span>';
+  const tf = Array.from($('up-ticket').files), df = Array.from($('up-detail').files), vf = Array.from($('up-voice').files);
+  if (!tf.length){ st.innerHTML = '<span style="color:var(--red)">File Ticket wajib diisi.</span>'; return; }
+  btn.disabled = true;
+  try {
+    if (typeof XLSX === 'undefined') throw new Error('Library Excel belum termuat (cek koneksi), coba lagi.');
+    await configReadyPromise;
+    const tickets = []; const seen = new Set(); let dupT = 0, noId = 0;
+    for (const f of tf){
+      st.innerHTML = SPIN + 'Membaca ticket: ' + esc(f.name) + '…'; await tick();
+      const parsed = parseTicketFile(await readBuf(f), { all: true });
+      aggregateAllChannels(parsed).forEach(r => {
+        const k = QRKey(r.ticketId);
+        if (!k) { noId++; tickets.push(r); return; }
+        if (seen.has(k)) { dupT++; return; }
+        seen.add(k); tickets.push(r);
+      });
+    }
+    const gaps = [];
+    for (const f of df){
+      st.innerHTML = SPIN + 'Membaca detail interaction: ' + esc(f.name) + '…'; await tick();
+      const g = parseDetailFile(await readBuf(f));
+      Object.keys(g).forEach(ch => (g[ch] || []).forEach(x => gaps.push({
+        channel: ch, gapMin: x.gapMin, date: x.date instanceof Date ? x.date.toISOString() : null,
+        inDate: x.inDate instanceof Date ? x.inDate.toISOString() : null, session: x.session == null ? null : String(x.session), iid: x.iid == null ? null : String(x.iid)
+      })));
+    }
+    const voice = [];
+    for (const f of vf){
+      st.innerHTML = SPIN + 'Membaca voice: ' + esc(f.name) + '…'; await tick();
+      parseVoiceFile(await readBuf(f)).forEach(v => voice.push({ event: v.event, talktimeMin: v.talktimeMin, date: v.date instanceof Date ? v.date.toISOString() : null }));
+    }
+    st.innerHTML = SPIN + 'Menghitung…'; await tick();
+    const out = CasnCalc.build({ tickets, gaps, voice, config: columnConfig });
+    upload = { data: out, gaps, voice };
+    fFrom = ''; fTo = ''; sla.res = null; sla.seq++;
+    data = out; render();
+    st.innerHTML = '✓ ' + nf(tickets.length) + ' baris tiket' + (dupT ? ' (' + nf(dupT) + ' nomor tiket kembar dibuang)' : '') + (noId ? ', ' + nf(noId) + ' tanpa nomor tiket' : '') +
+      ' · ' + nf(gaps.length) + ' response time · ' + nf(voice.length) + ' voice';
+  } catch (err) { st.innerHTML = '<span style="color:var(--red)">Gagal: ' + esc(err.message) + '</span>'; }
+  finally { btn.disabled = false; }
+});
+const aggregateAllChannels = (t) => ['voice', 'email', 'whatsapp', 'manual'].flatMap(c => (t && t.byChannel && t.byChannel[c]) || []);
+const QRKey = (v) => String(v == null ? '' : v).trim().toLowerCase();
+
 function chColor(k){ const p = window.CHANNEL_PALETTE || {}; return p[k] || '#7f8a9a'; }
 
 function render(){
@@ -218,7 +314,7 @@ function render(){
   $('banner').innerHTML =
     '<div class="banner"><span class="pill">Periode CASN</span>' +
     '<span class="b-main">' + esc(dmy(data.start)) + ' – ' + (data.end ? esc(dmy(data.end)) : 'belum ada data') + '</span>' +
-    '<span class="b-sub">' + (data.periods ? nf(data.periods) + ' bulan tersimpan di database sejak Nov 2026' : 'Belum ada bulan tersimpan sejak Nov 2026') + '</span></div>';
+    '<span class="b-sub">' + (data.source === 'upload' ? 'Dari file upload (tidak disimpan ke database)' : data.periods ? nf(data.periods) + ' bulan tersimpan di database sejak Nov 2026' : 'Belum ada bulan tersimpan sejak Nov 2026') + '</span></div>';
   $('tab-int').innerHTML = renderInteraksi();
   $('tab-tix').innerHTML = renderTiket();
   tixBindEdit();
@@ -639,8 +735,7 @@ async function openLate(day){
   if (r.to) q.set('to', r.to);
   if (day !== 'all') q.set('day', day);
   try {
-    const res = await fetch('/api/casn-sla?' + q.toString());
-    const j = await res.json();
+    const { res, j } = await slaFetch(q);
     if (!res.ok) throw new Error(j.error || ('status ' + res.status));
     if (!$('late-modal')) return;
     lateData = { j, day, r };
@@ -690,8 +785,7 @@ function slaLoad(){
     if (sla.from) q.set('from', sla.from);
     if (sla.to) q.set('to', sla.to);
     try {
-      const res = await fetch('/api/casn-sla?' + q.toString());
-      const j = await res.json();
+      const { res, j } = await slaFetch(q);
       if (my !== sla.seq) return;
       if (!res.ok) throw new Error(j.error || ('status ' + res.status));
       sla.res = j;

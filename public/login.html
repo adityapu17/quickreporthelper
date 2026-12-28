@@ -108,8 +108,8 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Login gagal');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ('Server mengembalikan halaman error (HTTP ' + res.status + '). Cek status deploy / kuota D1 di Cloudflare.'));
         window.location.href = '/summary';
       } catch (ex) {
         err.textContent = ex.message;

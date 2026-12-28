@@ -43,7 +43,20 @@ async function getSession(request, env) {
   return { email: row.email, role: row.role ? normRole(row.role) : 'user' };
 }
 
+// Bungkus agar error server di /api/* tetap berupa JSON (bukan halaman HTML Cloudflare) dan pesannya terbaca di layar.
 export async function onRequest(context) {
+  try {
+    return await handleRequest(context);
+  } catch (e) {
+    const path = new URL(context.request.url).pathname;
+    if (!path.startsWith('/api/')) throw e;
+    const raw = String((e && e.message) || e);
+    const quota = /limit|quota|exceed|too many|rate/i.test(raw) && /d1|sql|database|storage/i.test(raw);
+    const msg = quota ? 'Database (D1) sedang kena batas kuota harian Cloudflare. Coba lagi nanti atau cek Dashboard > D1. (' + raw.slice(0, 120) + ')' : 'Server error: ' + raw.slice(0, 160);
+    return applySecurityHeaders(Response.json({ error: msg, code: 'server_error' }, { status: 500, headers: { 'Cache-Control': 'no-store' } }));
+  }
+}
+async function handleRequest(context) {
   const { request, env, next } = context;
   const url = new URL(request.url);
   const path = url.pathname;

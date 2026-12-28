@@ -158,6 +158,7 @@
 <script src="/shell.js"></script>
 <script src="/insight-lib.js"></script>
 <script src="/traffic-report.js"></script>
+<script src="/dedupe-keys.js"></script>
 <button class="exit-capture" id="btn-exit-capture">✕ Keluar Mode Capture</button>
 
 <header>
@@ -205,6 +206,10 @@
           <select id="sel-year" aria-label="Tahun"></select>
           <button class="primary" id="btn-save-db" disabled>Simpan ke Database</button>
           <span class="status" id="save-status"></span>
+        </div>
+        <div class="uc-row" id="save-mode-row" style="margin-top:10px; flex-direction:column; align-items:flex-start; gap:6px; font-size:13px;">
+          <label style="display:flex; gap:8px; align-items:flex-start;"><input type="radio" name="save-mode" value="append" checked style="margin-top:3px"><span><b>Tambahkan data</b> tanpa menghapus yang sudah ada. Tiket dengan nomor yang sudah ada di bulan itu dilewati, jadi aman upload per rentang tanggal (mis. 1-15 lalu 16-30). Hemat kuota tulis D1.</span></label>
+          <label style="display:flex; gap:8px; align-items:flex-start;"><input type="radio" name="save-mode" value="replace" style="margin-top:3px"><span><b>Ganti semua data bulan ini</b> (hapus dulu, lalu tulis ulang dari file ini).</span></label>
         </div>
         <div class="uc-note" id="period-note"></div>
         <div id="save-progress-wrap" style="display:none; margin-top:10px;">
@@ -580,6 +585,7 @@ function parseTicketFile(buf, forced){
       customerCategory: idx.customer_category !== -1 ? (row[idx.customer_category] || '').toString().trim() : '',
       company: idx.company !== -1 ? (row[idx.company] || '').toString().trim() : '',
       channel: chan,
+      ticketId: idx.ticket_id !== -1 && row[idx.ticket_id] != null ? String(row[idx.ticket_id]).trim() : '',
       raw: rawObj
     });
     if (idx.date_start !== -1 && toDateSafe(row[idx.date_start])){
@@ -609,7 +615,7 @@ function parseTicketFile(buf, forced){
       });
     });
   }
-  return { byChannel, periodLabel, periodYear, periodMonth, detected };
+  return { byChannel, periodLabel, periodYear, periodMonth, detected, ticketIdHeader: idx.ticket_id !== -1 ? headers[idx.ticket_id] : '' };
 }
 
 // ---- DETAIL INTERACTION FILE: session-based response time gap, per channel (email/whatsapp only) ----
@@ -2284,7 +2290,21 @@ async function uploadChunks(period_id, kind, items){
 }
 // bundle: { ticket, detail, voice } - the same shape as curr/prev in this app.
 // detail = gapsByChannel object (or null), voice = array of call records (or null).
-async function apiSavePeriod(bundle){
+async function fetchExistingKeys(period_id, kind, header){
+  const keys = []; let after = 0;
+  for (;;) {
+    const q = new URLSearchParams({ period_id, kind, after, limit: 3000 });
+    if (header) q.set('header', header);
+    const res = await fetch('/api/periods/keys?' + q.toString());
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error('Gagal memeriksa data lama (' + kind + '): ' + (j.error || res.status));
+    j.keys.forEach(k => keys.push(k));
+    if (j.done) break;
+    after = j.last;
+  }
+  return keys;
+}
+async function apiSavePeriod(bundle, mode){
   const ticketData = bundle.ticket;
   const ticketRows = aggregateAllChannels(ticketData).map(r => ({
     channel: r.channel,
@@ -2300,29 +2320,56 @@ async function apiSavePeriod(bundle){
     customerEmail: r.customerEmail,
     customerCategory: r.customerCategory,
     company: r.company,
+    ticketNo: r.ticketId || '',
     raw: r.raw || {}
   }));
-  const gapRows = flattenGaps(bundle.detail);
-  const voiceRows = flattenVoice(bundle.voice);
+  let gapRows = flattenGaps(bundle.detail);
+  let voiceRows = flattenVoice(bundle.voice);
   const postRows = flattenPosts(bundle.detail);
-  const totalItems = ticketRows.length + gapRows.length + voiceRows.length + postRows.length || 1;
-  let done = 0;
+  const append = mode === 'append';
+  let ticketRowsAll = ticketRows;
+  const summary = { tickets: { added: 0, dup: 0, noId: 0 }, gaps: { added: 0, dup: 0 }, voice: { added: 0, dup: 0 } };
 
   setSaveProgress(0, 'Menyiapkan... ');
   const initRes = await fetch('/api/periods/init', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ year: ticketData.periodYear, month: ticketData.periodMonth, label: ticketData.periodLabel })
+    body: JSON.stringify({ year: ticketData.periodYear, month: ticketData.periodMonth, label: ticketData.periodLabel, mode: append ? 'append' : 'replace' })
   });
   if (!initRes.ok) {
     setSaveProgress(null);
     const errData = await initRes.json().catch(() => ({}));
     throw new Error('Gagal inisialisasi (' + initRes.status + '): ' + (errData.error || 'unknown'));
   }
-  const { period_id } = await initRes.json();
+  const { period_id, existed } = await initRes.json();
 
-  for (let i = 0; i < ticketRows.length; i += SAVE_UPLOAD_CHUNK) {
-    const chunk = ticketRows.slice(i, i + SAVE_UPLOAD_CHUNK);
+  // Mode Tambah pada bulan yang sudah ada: buang baris yang sudah tersimpan supaya tidak ada duplikat.
+  // Tiket: berdasarkan nomor tiket (juga membuang nomor kembar di dalam file yang sama). Response time / voice: kunci isi baris (kembar sungguhan tetap dihitung).
+  if (append && existed) {
+    setSaveProgress(0, 'Memeriksa duplikat... ');
+    const seenT = new Set(await fetchExistingKeys(period_id, 'ticket', ticketData.ticketIdHeader));
+    const keepT = [];
+    ticketRows.forEach(r => {
+      const k = QRDedupe.ticketKey(r.ticketNo);
+      if (!k) { summary.tickets.noId++; keepT.push(r); return; } // tanpa nomor tiket tidak bisa dicek
+      if (seenT.has(k)) { summary.tickets.dup++; return; }
+      seenT.add(k); keepT.push(r);
+    });
+    ticketRowsAll = keepT; summary.tickets.added = keepT.length;
+    const msetFilter = (rows, keyFn, existing, stat) => {
+      const m = new Map(); existing.forEach(k => m.set(k, (m.get(k) || 0) + 1));
+      return rows.filter(r => { const k = keyFn(r), c = m.get(k) || 0; if (c > 0) { m.set(k, c - 1); stat.dup++; return false; } stat.added++; return true; });
+    };
+    if (gapRows.length) gapRows = msetFilter(gapRows, r => QRDedupe.gapKey(r.channel, r.session, r.iid, r.inDate, r.date, r.gapMin), await fetchExistingKeys(period_id, 'gap'), summary.gaps);
+    if (voiceRows.length) voiceRows = msetFilter(voiceRows, r => QRDedupe.voiceKey(r.event, r.date, r.talktimeMin), await fetchExistingKeys(period_id, 'voice'), summary.voice);
+  } else {
+    summary.tickets.added = ticketRows.length; summary.gaps.added = gapRows.length; summary.voice.added = voiceRows.length;
+  }
+  const totalItems = ticketRowsAll.length + gapRows.length + voiceRows.length + postRows.length || 1;
+  let done = 0;
+
+  for (let i = 0; i < ticketRowsAll.length; i += SAVE_UPLOAD_CHUNK) {
+    const chunk = ticketRowsAll.slice(i, i + SAVE_UPLOAD_CHUNK);
     const res = await fetch('/api/periods/chunk', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2376,7 +2423,7 @@ async function apiSavePeriod(bundle){
       const chunk = postRows.slice(i, i + SAVE_UPLOAD_CHUNK);
       const res = await fetch('/api/periods/chunk', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ period_id, kind: 'post', rows: chunk })
+        body: JSON.stringify({ period_id, kind: 'post', rows: chunk, merge: append && existed })
       });
       if (!res.ok) {
         setSaveProgress(null);
@@ -2391,7 +2438,7 @@ async function apiSavePeriod(bundle){
   const finRes = await fetch('/api/periods/finalize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ period_id, row_count: ticketRows.length })
+    body: JSON.stringify({ period_id, row_count: ticketRowsAll.length, recount: append && existed })
   });
   if (!finRes.ok) {
     setSaveProgress(null);
@@ -2400,7 +2447,12 @@ async function apiSavePeriod(bundle){
   }
   setSaveProgress(100, 'Selesai! ');
   setTimeout(() => setSaveProgress(null), 1500);
-  return { ok: true, period_id, row_count: ticketRows.length };
+  const t = summary.tickets;
+  const text = (append && existed)
+    ? t.added.toLocaleString('id-ID') + ' tiket baru, ' + t.dup.toLocaleString('id-ID') + ' duplikat dilewati' + (t.noId ? ', ' + t.noId + ' tanpa nomor tiket (tidak bisa dicek)' : '') +
+      (summary.gaps.dup || summary.voice.dup ? '; response time duplikat ' + summary.gaps.dup.toLocaleString('id-ID') + ', voice duplikat ' + summary.voice.dup.toLocaleString('id-ID') : '')
+    : t.added.toLocaleString('id-ID') + ' tiket';
+  return { ok: true, period_id, row_count: ticketRowsAll.length, summary, text };
 }
 async function apiLoadPeriod(year, month){
   const res = await fetch(`/api/periods/${year}/${month}`);
@@ -2461,6 +2513,8 @@ function fillPeriodSelects(year, month){
 function chosenPeriod(){
   return { year: Number(document.getElementById('sel-year').value), month: Number(document.getElementById('sel-month').value) };
 }
+function saveMode(){ const r = document.querySelector('input[name=save-mode]:checked'); return r ? r.value : 'replace'; }
+document.querySelectorAll('input[name=save-mode]').forEach(r => r.addEventListener('change', () => updatePeriodNote()));
 function updatePeriodNote(){
   const note = document.getElementById('period-note');
   const btn = document.getElementById('btn-save-db');
@@ -2472,10 +2526,13 @@ function updatePeriodNote(){
   let msg = rows.toLocaleString('id-ID') + ' baris tiket pada ' + label + '.';
   if (det && (det.year !== c.year || det.month !== c.month)) msg += ' Bulan yang terdeteksi dari file: ' + PERIOD_MONTHS[det.month] + ' ' + det.year + '.';
   const exists = dbPeriods.some(p => p.year === c.year && p.month === c.month);
-  if (exists) msg += ' ⚠ ' + label + ' sudah ada di database - menyimpan akan menimpa seluruh data bulan itu.';
+  const mode = saveMode();
+  document.getElementById('save-mode-row').style.display = exists ? '' : 'none';
+  if (exists && mode === 'replace') msg += ' ⚠ ' + label + ' sudah ada di database - menyimpan akan menimpa seluruh data bulan itu.';
+  else if (exists) msg += ' ' + label + ' sudah ada di database - data dari file ini akan DITAMBAHKAN (nomor tiket yang sudah ada dilewati).';
   if (!rows) msg += ' Tidak ada baris tiket di periode ini, ganti bulan/tahun.';
   note.textContent = msg;
-  note.style.color = (exists || !rows) ? 'var(--red)' : 'var(--slate-soft)';
+  note.style.color = ((exists && mode === 'replace') || !rows) ? 'var(--red)' : 'var(--slate-soft)';
   btn.disabled = !rows;
 }
 function onTicketParsed(parsed){
@@ -2511,14 +2568,15 @@ document.getElementById('btn-save-db').addEventListener('click', async () => {
   if (!curr.ticket || !uploadedTicketBuf) return;
   const label = curr.ticket.periodLabel;
   const exists = dbPeriods.some(p => p.year === curr.ticket.periodYear && p.month === curr.ticket.periodMonth);
-  if (exists && !confirm('Periode ' + label + ' sudah ada di database.\nMenyimpan akan menimpa seluruh data bulan itu. Lanjutkan?')) return;
+  const mode = exists ? saveMode() : 'replace';
+  if (exists && mode === 'replace' && !confirm('Periode ' + label + ' sudah ada di database.\nMenyimpan akan menimpa seluruh data bulan itu. Lanjutkan?')) return;
   const btn = document.getElementById('btn-save-db');
   const st = document.getElementById('save-status');
   btn.disabled = true;
   st.textContent = 'Menyimpan...';
   try {
-    await apiSavePeriod(curr);
-    st.textContent = 'Tersimpan ✓ (' + label + ')';
+    const sum = await apiSavePeriod(curr, mode);
+    st.textContent = 'Tersimpan ✓ (' + label + ')' + (sum && sum.text ? ' - ' + sum.text : '');
     await refreshPeriodsList();
   } catch (err) {
     st.textContent = 'Error: ' + err.message;

@@ -7,14 +7,17 @@ import { ensurePostTable } from '../../_lib/post-tbl.js';
 export async function onRequestPost(context) {
   const { request, env } = context;
   try {
-    const { year, month, label } = await request.json();
+    const { year, month, label, mode } = await request.json();
+    const append = mode === 'append'; // 'append' = tambah data tanpa menghapus yang sudah ada (anti-duplikat dilakukan client lewat /api/periods/keys)
     if (!year || month === undefined || month === null) {
       return Response.json({ error: 'year and month are required' }, { status: 400 });
     }
     const existing = await env.DB.prepare('SELECT id FROM periods WHERE year = ? AND month = ?')
       .bind(year, month).first();
     let periodId;
-    if (existing) {
+    if (existing && append) {
+      periodId = existing.id; // tidak ada yang dihapus
+    } else if (existing) {
       periodId = existing.id;
       await env.DB.prepare('DELETE FROM tickets WHERE period_id = ?').bind(periodId).run();
       await env.DB.prepare('DELETE FROM response_gaps WHERE period_id = ?').bind(periodId).run();
@@ -30,7 +33,7 @@ export async function onRequestPost(context) {
       periodId = res.meta.last_row_id;
     }
     await bumpVersion(env);
-    return Response.json({ ok: true, period_id: periodId });
+    return Response.json({ ok: true, period_id: periodId, existed: !!existing, mode: append ? 'append' : 'replace' });
   } catch (err) {
     return Response.json({ error: err.message || String(err) }, { status: 500 });
   }

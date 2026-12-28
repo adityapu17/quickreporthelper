@@ -148,6 +148,7 @@
 </style>
 </head>
 <body data-section="casn">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="/shell.js"></script>
 <script src="/insight-lib.js"></script>
 <header>
@@ -249,12 +250,13 @@ function topCats(list, n){
   const items = Array.from(m, ([cat, c]) => ({ cat, c })).sort((a, b) => b.c - a.c || a.cat.localeCompare(b.cat));
   return { total, distinct: items.length, items: items.slice(0, n) };
 }
-function topTable(list, unit, limit){
+function topTable(list, unit, limit, kind){
   const t = topCats(list, limit || 100000);
   if (!t.total) return '<div class="empty">Tidak ada ' + unit + ' CASN pada rentang tanggal ini.</div>';
   const max = t.items[0].c;
   const shown = t.items.reduce((n, x) => n + x.c, 0);
-  return '<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Kategori (main - sub - detail)</th><th class="num">Jumlah</th><th class="num">%</th><th class="barcell"></th></tr></thead><tbody>' +
+  return '<div style="display:flex;justify-content:flex-end;margin:0 0 8px"><button type="button" class="link-btn" data-xl="' + (kind || '') + '" style="border:1px solid var(--line);border-radius:6px;padding:5px 12px;font-weight:600;background:#fff;cursor:pointer">Export Excel</button></div>' +
+    '<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Kategori (main - sub - detail)</th><th class="num">Jumlah</th><th class="num">%</th><th class="barcell"></th></tr></thead><tbody>' +
     t.items.map((x, i) =>
       '<tr><td class="rank">' + (i + 1) + '</td><td>' + esc(x.cat) + '</td><td class="num">' + nf(x.c) + '</td><td class="num">' + pct(x.c, t.total) +
       '</td><td class="barcell"><div class="hbar"><span style="width:' + Math.max(2, Math.round(x.c / max * 100)) + '%"></span></div></td></tr>'
@@ -263,8 +265,8 @@ function topTable(list, unit, limit){
 }
 function renderTops(){
   const a = $('top-int'), b = $('top-tix');
-  if (a) a.innerHTML = topTable(data.interactions.catByDay, 'interaksi');
-  if (b) b.innerHTML = topTable(data.tickets.catByDay, 'tiket', 10);
+  if (a) a.innerHTML = topTable(data.interactions.catByDay, 'interaksi', 0, 'int');
+  if (b) b.innerHTML = topTable(data.tickets.catByDay, 'tiket', 10, 'tix');
   document.querySelectorAll('[data-f=from]').forEach(el => { el.value = fFrom; });
   document.querySelectorAll('[data-f=to]').forEach(el => { el.value = fTo; });
   document.querySelectorAll('.range-sub').forEach(el => { el.textContent = rangeText(); });
@@ -314,8 +316,9 @@ function qrReg(id, spec){ (window.QR_CHARTS = window.QR_CHARTS || {})[id] = spec
 // ---------------------------------------------------------------- Grafik interaksi harian
 const DAY_ABBR = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
 let selDay = '';
-// label sumbu export: 'Sen' / '27' ; tanggal 1 dan bar pertama ditambah nama bulan ('1 Des')
-function dayLbl(x, i){ const dd = Number(x.d.slice(8)); return DAY_ABBR[x.dow] + '\n' + dd + (i === 0 || dd === 1 ? ' ' + MON[Number(x.d.slice(5, 7)) - 1] : ''); }
+// label sumbu export: 'Sen' / '27' ; tanggal 1 dan bar pertama ditambah bulan pendek ('27/11', '1/12') supaya tidak membungkus ke baris 3
+function p2m(d){ return Number(d.slice(5, 7)); }
+function dayLbl(x, i){ const dd = Number(x.d.slice(8)); return DAY_ABBR[x.dow] + '\n' + dd + (i === 0 || dd === 1 ? '/' + p2m(x.d) : ''); }
 function isoAdd(iso, n){ const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function dailyModel(){
   const rows = data.interactions.daily || [];
@@ -972,7 +975,22 @@ document.addEventListener('change', (e) => {
   chanSel = e.target.value;
   const c = $('daily-card'); if (c){ c.outerHTML = dailyCard(); dayDrill(selDay); }
 });
+function exportTop(kind){
+  const isTix = kind === 'tix', list = isTix ? data.tickets.catByDay : data.interactions.catByDay;
+  const t = topCats(list, 100000);
+  const rows = [[(isTix ? 'Top Kategori Tiket CASN' : 'Top Kategori Interaksi CASN')], ['Periode: ' + rangeText()], [], ['#', 'Kategori (main - sub - detail)', 'Jumlah', '% dari total']]
+    .concat(t.items.map((x, i) => [i + 1, x.cat, x.c, t.total ? x.c / t.total : 0])).concat([[], ['', 'Total', t.total, '']]);
+  const name = (isTix ? 'Top_Kategori_Tiket_CASN_' : 'Top_Kategori_Interaksi_CASN_') + (fFrom || data.start) + '_' + (fTo || data.end) + '.xlsx';
+  if (typeof XLSX === 'undefined'){ alert('Library Excel belum termuat (cek koneksi), coba lagi.'); return; }
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 5 }, { wch: 70 }, { wch: 10 }, { wch: 12 }];
+  for (let r = 4; r < 4 + t.items.length; r++){ const c = ws['D' + (r + 1)]; if (c) c.z = '0.0%'; }
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Top Kategori');
+  XLSX.writeFile(wb, name);
+}
 document.addEventListener('click', (e) => {
+  const xl = e.target.closest('[data-xl]');
+  if (xl){ exportTop(xl.dataset.xl); return; }
   const tbar = e.target.closest('[data-tday]');
   if (tbar){ tixDay = tixDay === tbar.dataset.tday ? '' : tbar.dataset.tday; const c = $('tixdaily-card'); if (c){ c.outerHTML = tixDailyCard(); tixDayDrill(tixDay); } return; }
 });

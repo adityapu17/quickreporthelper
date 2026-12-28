@@ -87,6 +87,8 @@
     }
     return out;
   }
+  // spec.flat = label satu tingkat (boleh berisi baris baru), tidak dipecah jadi kategori bertingkat
+  function lvOf(spec) { return spec.flat ? spec.labels : levelsOf(spec.labels); }
   var WEEKDAY = ['mon', 'tue', 'wed', 'thu', 'fri', 'sen', 'sel', 'rab', 'kam', 'jum'];
   var WEEKEND = ['sat', 'sun', 'sab', 'min'];
   function fmtAvg(v) { return v.toLocaleString('id-ID', { maximumFractionDigits: 1 }); }
@@ -136,7 +138,7 @@
       dataLabelFontFace: FONT, dataLabelFontSize: 9, dataLabelColor: '2B3A4A',
       valAxisLabelFormatCode: spec.axisFmt || spec.numFmt || '#,##0',
       displayBlanksAs: 'gap',
-      catAxisMultiLevelLabels: Array.isArray(levelsOf(spec.labels)[0])
+      catAxisMultiLevelLabels: Array.isArray(lvOf(spec)[0])
     };
 
     if (spec.pie) {
@@ -153,7 +155,7 @@
       return;
     }
 
-    function dataOf(list) { return list.map(function (s) { return { name: s.name, labels: levelsOf(spec.labels), values: s.values }; }); }
+    function dataOf(list) { return list.map(function (s) { return { name: s.name, labels: lvOf(spec), values: s.values }; }); }
     var bars = spec.series.filter(function (s) { return s.type !== 'line'; });
     var linesP = spec.series.filter(function (s) { return s.type === 'line' && !s.secondary; });
     var linesS = spec.series.filter(function (s) { return s.type === 'line' && s.secondary; });

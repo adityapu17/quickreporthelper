@@ -391,7 +391,7 @@ function dailyCard(){
     m.order.map(c => '<option value="' + esc(c) + '"' + (v.mode === c ? ' selected' : '') + '>Hanya ' + esc(CH_LABEL[c] || c) + '</option>').join('');
   const ttl = v.mode === 'stack' ? 'Grafik Interaksi Harian CASN' : v.mode === 'total' ? 'Grafik Interaksi Harian CASN (Total)' : 'Grafik Interaksi Harian CASN (' + (CH_LABEL[v.mode] || v.mode) + ')';
   qrReg('casn-daily', {
-    title: ttl, labels: m.days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
+    title: ttl, labels: m.days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + '\n' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
     series: v.mode === 'total' ? [{ name: 'Total CASN', type: 'bar', color: '2F6F9F', values: v.days.map(x => x.total) }]
       : v.keys.map(c => ({ name: CH_LABEL[c] || c, type: 'bar', color: qrHex(chColor(c), '7F8A9A'), values: v.days.map(x => (x.segs.find(z => z.c === c) || {}).v || 0) }))
   });
@@ -431,7 +431,7 @@ function tixDailyCard(){
   let html = '<div class="card" id="tixdaily-card"><h2>Grafik Tiket Harian CASN <span class="h-sub">total tiket per hari, klik batang untuk top 10 kategori tiket hari itu</span></h2><div class="card-body">';
   if (!m) return html + '<div class="empty">Belum ada tiket CASN.</div></div></div>';
   const r = dayBarsSvg(m.days, tixDay, 'data-tday');
-  qrReg('casn-tix-daily', { title: 'Grafik Tiket Harian CASN', labels: m.days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
+  qrReg('casn-tix-daily', { title: 'Grafik Tiket Harian CASN', labels: m.days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + '\n' + MON[Number(x.d.slice(5, 7)) - 1]), stacked: true, numFmt: '#,##0',
     series: [{ name: 'Tiket CASN', type: 'bar', color: 'B3432F', values: m.days.map(x => x.total) }] });
   const t = tixTopOverall(10);
   html += '<div class="legend" style="margin:0 0 6px;justify-content:space-between"><span class="lg"><i style="background:#b3432f"></i>Total tiket CASN</span>' +
@@ -553,7 +553,7 @@ function catTrendChart(){
   });
   const selEl = $('ct-sel'), selTxt = selEl && selEl.selectedOptions && selEl.selectedOptions[0] ? selEl.selectedOptions[0].textContent.replace(/\s+/g, ' ').trim() : '';
   qrReg('casn-cat', {
-    title: 'Grafik Harian per Kategori' + (selTxt ? ' - ' + selTxt : ''), labels: days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + ' ' + MON[Number(x.d.slice(5, 7)) - 1]), overlap: true, numFmt: '#,##0',
+    title: 'Grafik Harian per Kategori' + (selTxt ? ' - ' + selTxt : ''), labels: days.map(x => DAY_ABBR[x.dow] + '\n' + Number(x.d.slice(8)) + '\n' + MON[Number(x.d.slice(5, 7)) - 1]), overlap: true, numFmt: '#,##0',
     series: [
       { name: 'Total interaksi CASN', type: 'bar', color: 'B8C4D6', values: days.map(x => x.total) },
       { name: 'Kategori terpilih', type: 'bar', color: '2F6FD0', values: days.map(x => x.n) }

@@ -136,7 +136,7 @@ var CasnCalc = (function () {
     };
     var escHeader = clean(config.ticketing_escalated || config.ticket_is_escalated || 'is_escalated');
     var excludeValue = norm(config.ticketing_exclude_unit || 'supervisor');
-    var notManual = function (t) { return String(t.channel || '').toLowerCase() !== 'manual'; };
+    var notManual = function () { return true; }; // channel manual ikut dihitung (sama dengan server)
     var keySet = new Set();
 
     var parsed = [];

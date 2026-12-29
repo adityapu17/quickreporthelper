@@ -5,7 +5,7 @@
 // CASN_START dibuang — jadi upload bulan Desember otomatis terakumulasi dari 27 Nov.
 //
 // Interaksi CASN = baris tabel `tickets` yang kolom customer_category-nya "CASN".
-// Channel 'manual' (WhatsApp Group, input manual) TIDAK dihitung sebagai interaksi CASN.
+// Channel 'manual' (WhatsApp Group, input manual) IKUT dihitung sebagai interaksi CASN (tidak ada pengecualian channel).
 // Tiket CASN     = interaksi CASN yang escalated (sama seperti halaman Ticketing).
 // Salah isi = detail_sub_category mengandung "CASN" tapi customer_category bukan CASN (human error agent).
 // Tanggal interaksi: date_start (date_open untuk channel manual), dibaca dalam WIB.
@@ -100,7 +100,7 @@ async function handleGet(context) {
     for (let i = 0; i < ids.length; i += 80) {
       const part = ids.slice(i, i + 80);
       const sql = 'SELECT id, channel, main_category, sub_category_raw, detail_sub_category, escalated, date_start, date_open, company, customer_category, raw_json ' +
-                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(customer_category, '')) LIKE '%casn%' AND lower(COALESCE(channel, '')) <> 'manual'";
+                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(customer_category, '')) LIKE '%casn%'";
       const { results } = await env.DB.prepare(sql).bind(...part).all();
       (results || []).forEach(r => rows.push(r));
     }
@@ -118,7 +118,7 @@ async function handleGet(context) {
     }
 
     // --- semua interaksi di periode CASN (tanpa filter customer category CASN), untuk perbandingan porsi CASN ---
-    // Aturan sama dengan interaksi CASN: tanpa channel manual, hari WIB dari date_start (fallback date_open), mulai CASN_START.
+    // Aturan sama dengan interaksi CASN: semua channel termasuk manual, hari WIB dari date_start (fallback date_open), mulai CASN_START.
     const allByChannel = {};
     let allTotal = 0;
     {
@@ -126,7 +126,7 @@ async function handleGet(context) {
       for (let i = 0; i < ids.length; i += 80) {
         const part = ids.slice(i, i + 80);
         const sql = "SELECT lower(COALESCE(NULLIF(trim(channel), ''), 'lainnya')) AS ch, COUNT(*) AS n FROM tickets WHERE period_id IN (" + part.map(() => '?').join(',') +
-                    ") AND lower(COALESCE(channel, '')) <> 'manual' AND COALESCE(date_start, date_open) IS NOT NULL AND (" + dayX + ") >= ? GROUP BY ch";
+                    ") AND COALESCE(date_start, date_open) IS NOT NULL AND (" + dayX + ") >= ? GROUP BY ch";
         const { results } = await env.DB.prepare(sql).bind(...part, CASN_START).all();
         (results || []).forEach(r => { allByChannel[r.ch] = (allByChannel[r.ch] || 0) + Number(r.n); allTotal += Number(r.n); });
       }
@@ -138,7 +138,7 @@ async function handleGet(context) {
     for (let i = 0; i < ids.length; i += 80) {
       const part = ids.slice(i, i + 80);
       const sql = 'SELECT id, channel, main_category, sub_category_raw, detail_sub_category, escalated, date_start, date_open, company, customer_category, raw_json ' +
-                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(detail_sub_category, '')) LIKE '%casn%' AND lower(COALESCE(channel, '')) <> 'manual'";
+                  'FROM tickets WHERE period_id IN (' + part.map(() => '?').join(',') + ") AND lower(COALESCE(detail_sub_category, '')) LIKE '%casn%'";
       const { results } = await env.DB.prepare(sql).bind(...part).all();
       (results || []).forEach(r => mmRows.push(r));
     }
@@ -305,5 +305,5 @@ async function handleGet(context) {
 }
 
 // Naikkan CASN_REV setiap kali bentuk respons berubah (field baru dsb.), supaya cache lama tidak terpakai.
-const CASN_REV = 6;
+const CASN_REV = 7;
 export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), CASN_REV);

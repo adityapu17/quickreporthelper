@@ -1099,6 +1099,7 @@ document.addEventListener('input', (e) => {
 
 // ---------------------------------------------------------------- Tab Cleansing
 const CL_DEF = {
+  skip:     { title: 'Tidak terhitung di CASN', note: 'baris casn yang tidak masuk hitungan interaksi', ed: 'skip' },
   start:    { title: 'Date start kosong (bukan manual)', note: 'channel selain manual wajib punya date start', ed: 'start' },
   nodate:   { title: 'Channel manual tanpa tanggal', note: 'date open dan date start kosong, tidak terhitung', ed: 'open' },
   channel:  { title: 'Channel name kosong', note: 'channel interaksi tidak terisi', ed: 'channel' },
@@ -1107,7 +1108,7 @@ const CL_DEF = {
   neg:      { title: 'Date selesai lebih awal dari date open', note: 'durasi negatif, date resolved perlu dikoreksi', ed: 'resolved' },
   company:  { title: 'Tiket tanpa company', note: 'company kosong pada tiket CASN', ed: 'company' }
 };
-const CL_ORDER = ['start', 'nodate', 'channel', 'open', 'resolved', 'neg', 'company'];
+const CL_ORDER = ['skip', 'start', 'nodate', 'channel', 'open', 'resolved', 'neg', 'company'];
 let clean = null, cleanSel = '', cleanQ = '', cleanLoading = false;
 async function cleanLoad(){
   if (srcMode === 'upload'){ clean = null; cleanBadge(); return; }
@@ -1121,7 +1122,7 @@ async function cleanLoad(){
 }
 function cleanBadge(){
   const b = $('clean-badge'); if (!b) return;
-  const n = clean && clean.types ? CL_ORDER.reduce((q, k) => q + clean.types[k].count, 0) : 0;
+  const n = clean && clean.types ? CL_ORDER.filter(k => k !== 'skip').reduce((q, k) => q + clean.types[k].count, 0) + clean.types.skip.rows.filter(x => x.reason !== 'pre').length : 0;
   b.style.display = n ? '' : 'none'; b.textContent = n > 999 ? '999+' : String(n);
 }
 function cleanAfterRender(){ if (srcMode === 'upload'){ clean = null; cleanBadge(); cleanRender(); } else if (!clean && !cleanLoading) cleanLoad(); else cleanRender(); }
@@ -1138,10 +1139,18 @@ function cleanRender(){
   if (!clean){ el.innerHTML = '<div class="card"><div class="card-body"><span class="spinner"></span>Memindai data CASN...</div></div>'; return; }
   if (clean.error){ el.innerHTML = '<div class="card"><div class="card-body" style="color:var(--red)">Gagal memuat: ' + esc(clean.error) + '</div></div>'; return; }
   if (!clean.periods){ el.innerHTML = '<div class="card"><div class="empty">Belum ada data sejak Nov 2026 di database.</div></div>'; return; }
-  const T = clean.types, tot = CL_ORDER.reduce((q, k) => q + T[k].count, 0);
+  const T = clean.types, tot = CL_ORDER.reduce((q, k) => q + T[k].count, 0), R = clean.recon;
   let h = '<div class="note" style="margin:0 0 12px">Memindai ' + nf(clean.scanned) + ' baris interaksi CASN di database. Klik kartu untuk melihat daftarnya, lalu isi nilai yang benar dan simpan. ' +
     (window.INTAN_ROLE === 'admin' ? 'Perubahan langsung disimpan ke database untuk baris itu.' : 'Role Anda view only, jadi tidak bisa menyimpan perbaikan.') +
     ' Kalau bulan itu di-upload ulang dengan mode "Ganti semua data", isian manual tertimpa data dari file.</div>';
+  if (R) h += '<div class="card" style="margin-bottom:14px"><div class="card-body" style="font-size:13px;line-height:1.7"><b>Rekonsiliasi interaksi CASN</b><br>' +
+    'Baris dengan kata "casn" di customer category (periode Nov 2026 ke atas): <b>' + nf(R.like) + '</b><br>' +
+    '&nbsp;&bull; Dikecualikan aturan (Non/Bukan CASN): ' + nf(R.ruleExcluded) + '<br>' +
+    '&nbsp;&bull; Tanggal sebelum 27 Nov 2026: ' + nf(R.beforeStart) + '<br>' +
+    '&nbsp;&bull; Tanggal kosong: <b style="color:' + (R.noDate ? '#b3432f' : 'inherit') + '">' + nf(R.noDate) + '</b>, tanggal tidak terbaca: <b style="color:' + (R.badDate ? '#b3432f' : 'inherit') + '">' + nf(R.badDate) + '</b><br>' +
+    '&nbsp;&bull; Customer category janggal (mis. "CASN2024"): <b style="color:' + (R.oddCat ? '#b3432f' : 'inherit') + '">' + nf(R.oddCat) + '</b><br>' +
+    '&nbsp;&bull; <b>Terhitung sebagai interaksi CASN: ' + nf(R.counted) + '</b>' + (R.otherPeriods ? '<br><span class="mut">Di periode sebelum Nov 2026 ada ' + nf(R.otherPeriods) + ' baris casn (tidak dibaca halaman ini).</span>' : '') +
+    '<br><span class="mut">Channel kosong tidak membuat baris hilang, tetap dihitung sebagai "Lainnya". Yang membuat baris tidak terhitung hanya tanggal kosong/tidak terbaca, tanggal sebelum 27 Nov, atau customer category yang tidak lolos aturan.</span></div></div>';
   if (!tot) h += '<div class="card"><div class="empty">Tidak ada temuan, data CASN bersih.</div></div>';
   h += '<div class="totals">' + CL_ORDER.map(k => {
     const n = T[k].count, d = CL_DEF[k];
@@ -1155,11 +1164,13 @@ function cleanDetailHtml(){
   return '<div class="tx-box"><div class="tx-head"><h3>' + esc(def.title) + '</h3><span class="tx-sub" id="cl-count">' + nf(cnt) + ' baris</span>' +
     '<input type="text" id="cl-q" placeholder="Cari ID, kategori, company, status…" value="' + esc(cleanQ) + '"><button type="button" class="tx-close" id="cl-close">Tutup</button></div><div id="cl-rows">' + cleanRowsHtml() + '</div></div>';
 }
+function clEd(k, x){ const e = CL_DEF[k].ed; return e === 'skip' ? ({ customer_category: 'category', date_open: 'open', date_start: 'start' }[x.fix] || 'start') : e; }
 function cleanEditor(k, x, isAdmin){
   if (!isAdmin) return '<span class="mut">Hanya admin yang bisa mengisi</span>';
-  const ed = CL_DEF[k].ed;
+  const ed = clEd(k, x);
   const lbl = 'Perbaikan tiket ' + esc(x.id);
   if (ed === 'channel') return '<div class="tx-edit" data-row="' + x.rowId + '"><select aria-label="' + lbl + '"><option value="">Pilih channel</option><option value="voice">Voice</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option><option value="manual">WhatsApp Group (Manual)</option></select><button type="button" disabled>Simpan</button><span class="tx-msg"></span></div>';
+  if (ed === 'category') return '<div class="tx-edit" data-row="' + x.rowId + '"><input type="text" maxlength="100" value="CASN" aria-label="' + lbl + '"><button type="button">Simpan</button><span class="tx-msg"></span></div>';
   if (ed === 'company') return '<div class="tx-edit" data-row="' + x.rowId + '"><input type="text" maxlength="200" placeholder="Nama company" aria-label="' + lbl + '"><button type="button" disabled>Simpan</button><span class="tx-msg"></span></div>';
   const fill = (ed === 'start' && x.openTs !== null) ? '<button type="button" class="cl-fill" data-ms="' + x.openTs + '" style="background:#fff;color:var(--teal)">Pakai date open</button>' : '';
   return '<div class="tx-edit" data-row="' + x.rowId + '"><input type="datetime-local" step="1" aria-label="' + lbl + '">' + fill + '<button type="button" class="cl-save" disabled>Simpan</button><span class="tx-msg"></span></div>';
@@ -1168,7 +1179,7 @@ function cleanRowsHtml(){
   const { list, all } = cleanRows(), k = cleanSel, isAdmin = window.INTAN_ROLE === 'admin';
   if (!all.length) return '<div class="empty" style="padding:18px">Tidak ada temuan di kategori ini.</div>';
   if (!list.length) return '<div class="empty" style="padding:18px">Tidak ada yang cocok dengan pencarian.</div>';
-  const edLbl = { start: 'Isi Date Start', open: 'Isi Date Open', channel: 'Isi Channel', company: 'Isi Company', resolved: 'Isi Date Resolved' }[CL_DEF[k].ed];
+  const edLbl = k === 'skip' ? 'Perbaiki' : { start: 'Isi Date Start', open: 'Isi Date Open', channel: 'Isi Channel', company: 'Isi Company', resolved: 'Isi Date Resolved' }[CL_DEF[k].ed];
   const showRes = k === 'resolved' || k === 'neg';
   let h = '<div class="tx-scroll"><table class="tx-tbl"><thead><tr><th>ID Tiket</th><th>Tanggal</th><th>Channel</th><th>Kategori</th><th>Company</th><th>Status</th><th>Date Start</th><th>Date Open</th>' +
     (showRes ? '<th>Resolved / Closed / Last update</th>' : '') + '<th>Keterangan</th><th>' + edLbl + '</th></tr></thead><tbody>';
@@ -1188,10 +1199,10 @@ function cleanBind(){
   const byRow = {}; (cleanSel && clean.types[cleanSel] ? clean.types[cleanSel].rows : []).forEach(x => { byRow[x.rowId] = x; });
   document.querySelectorAll('#cl-rows .tx-edit').forEach(box => {
     const x = byRow[box.dataset.row]; if (!x) return;
-    const ed = CL_DEF[cleanSel].ed, inp = box.querySelector('input,select'), btn = box.querySelector('button:last-of-type'), msg = box.querySelector('.tx-msg');
+    const ed = clEd(cleanSel, x), inp = box.querySelector('input,select'), btn = box.querySelector('button:last-of-type'), msg = box.querySelector('.tx-msg');
     const valid = () => {
       msg.textContent = '';
-      if (ed === 'channel' || ed === 'company') return !!inp.value.trim();
+      if (ed === 'channel' || ed === 'company' || ed === 'category') return !!inp.value.trim();
       const ms = tixInputToMs(inp.value, x.mode); if (ms === null) return false;
       if (ed === 'resolved' && ms < x.openTs){ msg.textContent = 'Harus sama atau setelah date open (' + tixFmtDt(x.openTs, x.mode) + ').'; return false; }
       return true;
@@ -1207,13 +1218,13 @@ function cleanBind(){
     btn.addEventListener('click', async () => {
       if (!valid()) return;
       let url = '/api/casn-cleanse', body, shown;
-      if (ed === 'channel' || ed === 'company'){ body = { rowId: x.rowId, field: ed, value: inp.value.trim() }; shown = body.value; }
+      if (ed === 'channel' || ed === 'company' || ed === 'category'){ body = { rowId: x.rowId, field: ed === 'category' ? 'customer_category' : ed, value: inp.value.trim() }; shown = body.value; }
       else {
         const ms = tixInputToMs(inp.value, x.mode), stored = tixMsToStored(ms, x.mode); shown = tixFmtDt(ms, x.mode);
         if (ed === 'resolved'){ url = '/api/ticketing/resolved'; body = { ticketRowId: x.rowId, value: stored }; }
         else body = { rowId: x.rowId, field: ed === 'start' ? 'date_start' : 'date_open', value: stored };
       }
-      if (!confirm('Simpan ' + ({ start: 'Date Start', open: 'Date Open', channel: 'Channel', company: 'Company', resolved: 'Date Resolved' }[ed]) + ' tiket ' + x.id + ' = ' + shown + ' ?\nIni mengubah data di database.')) return;
+      if (!confirm('Simpan ' + ({ start: 'Date Start', open: 'Date Open', channel: 'Channel', company: 'Company', resolved: 'Date Resolved', category: 'Customer Category' }[ed]) + ' tiket ' + x.id + ' = ' + shown + ' ?\nIni mengubah data di database.')) return;
       btn.disabled = true; const old = btn.textContent; btn.textContent = 'Menyimpan...';
       try {
         const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

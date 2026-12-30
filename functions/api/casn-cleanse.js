@@ -26,7 +26,7 @@ function rowDay(t) {
 }
 const catLabel = (t) => (clean(t.main_category) || '-') + ' - ' + (clean(t.sub_category_raw) || '-') + ' - ' + (clean(t.detail_sub_category) || '-');
 
-const TYPES = ['start', 'nodate', 'channel', 'open', 'resolved', 'neg', 'company'];
+const TYPES = ['skip', 'start', 'nodate', 'channel', 'open', 'resolved', 'neg', 'company'];
 
 async function build(context) {
   const { env } = context;
@@ -48,23 +48,53 @@ async function build(context) {
     ((await env.DB.prepare(sql).bind(...part).all()).results || []).forEach(r => rows.push(r));
   }
 
-  const parsed = [], keySet = new Set();
+  const parsed = [], skipped = [], keySet = new Set();
+  const recon = { like: rows.length, counted: 0, ruleExcluded: 0, noDate: 0, badDate: 0, beforeStart: 0, oddCat: 0, otherPeriods: 0 };
   let defMode = null;
   for (const t of rows) {
-    if (!isCasn(t.customer_category)) continue;
+    const cat = normCust(t.customer_category);
+    if (!isCasn(t.customer_category)) {
+      if (/\bcasn\b/.test(cat)) { recon.ruleExcluded++; continue; } // "Non CASN", "Bukan CASN", dst: dikecualikan sesuai aturan
+      recon.oddCat++; // mengandung teks "casn" tapi bukan kata utuh (mis. "CASN2024"): tidak terhitung
+      let raw0 = {}; try { raw0 = t.raw_json ? JSON.parse(t.raw_json) : {}; } catch (e) { raw0 = {}; }
+      if (keySet.size < 400) Object.keys(raw0).forEach(k => keySet.add(k));
+      skipped.push({ t, raw: raw0, day: rowDay(t), reason: 'cat', fix: 'customer_category' });
+      continue;
+    }
     const day = rowDay(t);
-    if (day && day < CASN_START) continue;
     let raw = {};
     try { raw = t.raw_json ? JSON.parse(t.raw_json) : {}; } catch (e) { raw = {}; }
     if (keySet.size < 400) Object.keys(raw).forEach(k => keySet.add(k));
+    if (day && day < CASN_START) { recon.beforeStart++; skipped.push({ t, raw, day, reason: 'pre', fix: String(t.channel || '').toLowerCase() === 'manual' ? 'date_open' : 'date_start' }); continue; }
     if (!defMode) { const v = clean(t.date_open) ? t.date_open : clean(t.date_start) ? t.date_start : null; if (v) defMode = dateMode(v); }
+    if (!day) {
+      const hasAny = clean(t.date_start) || clean(t.date_open);
+      if (hasAny) recon.badDate++; else recon.noDate++;
+      skipped.push({ t, raw, day: null, reason: hasAny ? 'bad' : 'empty', fix: String(t.channel || '').toLowerCase() === 'manual' ? 'date_open' : 'date_start' });
+    } else recon.counted++;
     parsed.push({ t, raw, day });
   }
   out.scanned = parsed.length;
+  {
+    const oth = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE lower(COALESCE(customer_category, '')) LIKE '%casn%' AND period_id NOT IN (SELECT id FROM periods WHERE year > ? OR (year = ? AND month >= ?))").bind(START_YEAR, START_YEAR, START_MONTH0).first();
+    recon.otherPeriods = Number(oth && oth.n) || 0;
+  }
+  out.recon = recon;
   const cols = resolveColumns(Array.from(keySet), cfg);
   const escKey = Array.from(keySet).find(k => norm(k) === norm(escHeader)) || null;
 
   const add = (type, item) => { const b = out.types[type]; b.count++; b.rows.push(item); };
+  const REASON = { cat: 'Customer category mengandung "casn" tapi bukan kata utuh', pre: 'Tanggal sebelum 27 Nov 2026 (di luar periode CASN)', bad: 'Tanggal ada tapi tidak terbaca formatnya', empty: 'Tanggal kosong, tidak terhitung' };
+  for (const { t, raw, day, reason, fix } of skipped) {
+    const rawOf0 = (k) => (cols[k] ? raw[cols[k]] : null);
+    const modeSrc0 = [t.date_open, t.date_start].find(v => clean(v));
+    add('skip', {
+      rowId: t.id, id: clean(rawOf0('ticket_id')) || String(t.id), channel: clean(t.channel).toLowerCase(), day, company: clean(t.company), cat: catLabel(t),
+      status: clean(rawOf0('ticket_status')), startTs: parseTs(t.date_start), openTs: parseTs(t.date_open), resTs: null, cloTs: null, lastTs: null,
+      mode: modeSrc0 ? dateMode(modeSrc0) : (defMode || 'iso'), reason, fix, customer: clean(t.customer_category),
+      effect: REASON[reason] + (reason === 'bad' ? ' (start: "' + clean(t.date_start) + '", open: "' + clean(t.date_open) + '")' : reason === 'cat' ? ' (isi: "' + clean(t.customer_category) + '")' : '')
+    });
+  }
   for (const { t, raw, day } of parsed) {
     const ch = clean(t.channel).toLowerCase(), manual = ch === 'manual';
     const rawOf = (k) => (cols[k] ? raw[cols[k]] : null);
@@ -102,7 +132,7 @@ async function build(context) {
   return Response.json(out);
 }
 
-const CLEANSE_REV = 1;
+const CLEANSE_REV = 2;
 export const onRequestGet = (context) => cachedJson(context, async () => {
   try { return await build(context); } catch (err) { return Response.json({ error: err.message || String(err) }, { status: 500 }); }
 }, CLEANSE_REV);
@@ -120,7 +150,7 @@ export async function onRequestPost(context) {
     const rowId = Number(body.rowId), field = String(body.field || '');
     let value = String(body.value == null ? '' : body.value).trim();
     if (!Number.isInteger(rowId) || rowId <= 0) return Response.json({ error: 'rowId tidak valid.' }, { status: 400 });
-    if (!['date_start', 'date_open', 'channel', 'company'].includes(field)) return Response.json({ error: 'Field tidak dikenali.' }, { status: 400 });
+    if (!['date_start', 'date_open', 'channel', 'company', 'customer_category'].includes(field)) return Response.json({ error: 'Field tidak dikenali.' }, { status: 400 });
     if (!value) return Response.json({ error: 'Nilai tidak boleh kosong.' }, { status: 400 });
 
     const row = await env.DB.prepare('SELECT id, raw_json FROM tickets WHERE id = ?').bind(rowId).first();
@@ -130,6 +160,9 @@ export async function onRequestPost(context) {
       value = value.toLowerCase();
       if (!/^[a-z0-9][a-z0-9 _-]{1,29}$/.test(value)) return Response.json({ error: 'Nama channel tidak valid.' }, { status: 400 });
       await env.DB.prepare('UPDATE tickets SET channel = ? WHERE id = ?').bind(value, rowId).run();
+    } else if (field === 'customer_category') {
+      if (value.length > 100) return Response.json({ error: 'Customer category terlalu panjang.' }, { status: 400 });
+      await env.DB.prepare('UPDATE tickets SET customer_category = ? WHERE id = ?').bind(value, rowId).run();
     } else if (field === 'company') {
       if (value.length > 200) return Response.json({ error: 'Nama company terlalu panjang.' }, { status: 400 });
       await env.DB.prepare('UPDATE tickets SET company = ? WHERE id = ?').bind(value, rowId).run();

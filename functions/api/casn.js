@@ -78,9 +78,9 @@ async function handleGet(context) {
 
     const base = {
       start: CASN_START, end: null, periods: periods.length,
-      allInteractions: { total: 0, byChannel: {} },
+      allInteractions: { total: 0, byChannel: {}, daily: [] },
       interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [], daily: [] },
-      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], list: [] },
+      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], companies: [], otherCompanies: null, list: [] },
       responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
       voice: { offered: 0, answered: 0, abandoned: 0, scr: null, ahtSec: null },
       mismatch: { interactions: 0, tickets: 0, byCategory: [], byAgent: [], agentColumn: null, rows: [], rowsShown: 0 },
@@ -119,16 +119,17 @@ async function handleGet(context) {
 
     // --- semua interaksi di periode CASN (tanpa filter customer category CASN), untuk perbandingan porsi CASN ---
     // Aturan sama dengan interaksi CASN: semua channel termasuk manual, hari WIB dari date_start (fallback date_open), mulai CASN_START.
-    const allByChannel = {};
+    const allByChannel = {}, allByDay = {};
     let allTotal = 0;
     {
-      const dayX = "CASE WHEN COALESCE(date_start, date_open) LIKE '%Z' THEN date(datetime(COALESCE(date_start, date_open), '+7 hours')) ELSE substr(COALESCE(date_start, date_open), 1, 10) END";
+      const srcX = "CASE WHEN lower(trim(COALESCE(channel, ''))) = 'manual' THEN COALESCE(date_open, date_start) ELSE COALESCE(date_start, date_open) END";
+      const dayX = "CASE WHEN (" + srcX + ") LIKE '%Z' THEN date(datetime((" + srcX + "), '+7 hours')) ELSE substr((" + srcX + "), 1, 10) END";
       for (let i = 0; i < ids.length; i += 80) {
         const part = ids.slice(i, i + 80);
-        const sql = "SELECT lower(COALESCE(NULLIF(trim(channel), ''), 'lainnya')) AS ch, COUNT(*) AS n FROM tickets WHERE period_id IN (" + part.map(() => '?').join(',') +
-                    ") AND COALESCE(date_start, date_open) IS NOT NULL AND (" + dayX + ") >= ? GROUP BY ch";
+        const sql = "SELECT lower(COALESCE(NULLIF(trim(channel), ''), 'lainnya')) AS ch, " + dayX + " AS d, COUNT(*) AS n FROM tickets WHERE period_id IN (" + part.map(() => '?').join(',') +
+                    ") AND (" + srcX + ") IS NOT NULL AND (" + dayX + ") >= ? GROUP BY ch, d";
         const { results } = await env.DB.prepare(sql).bind(...part, CASN_START).all();
-        (results || []).forEach(r => { allByChannel[r.ch] = (allByChannel[r.ch] || 0) + Number(r.n); allTotal += Number(r.n); });
+        (results || []).forEach(r => { const n = Number(r.n); allByChannel[r.ch] = (allByChannel[r.ch] || 0) + n; allTotal += n; if (r.d) allByDay[r.d] = (allByDay[r.d] || 0) + n; });
       }
     }
 
@@ -188,7 +189,7 @@ async function handleGet(context) {
 
     const chanCount = {}, typeCount = {}, compMap = new Map();
     const dailyMap = new Map(); // 'YYYY-MM-DD\u0001channel' -> jumlah interaksi
-    const intCat = new Map(), tixCat = new Map();
+    const intCat = new Map(), tixCat = new Map(), tixComp = new Map();
     const buckets = base.tickets.buckets;
     const tixList = []; // detail per tiket CASN (untuk popup detail di kartu tab Tiket)
     let tixTotal = 0, excluded = 0, maxDay = null;
@@ -214,6 +215,7 @@ async function handleGet(context) {
       if (cols.ticket_unit && excludeValue && norm(raw[cols.ticket_unit]).includes(excludeValue)) { excluded++; continue; }
       tixTotal++;
       addDayCat(tixCat, day, cat);
+      { const cn = clean(t.company) || '(Tanpa company)', ck2 = cn.toLowerCase(); const e = tixComp.get(ck2) || { name: cn, count: 0 }; e.count++; tixComp.set(ck2, e); }
 
       const rawOf = (k) => (cols[k] ? raw[cols[k]] : null);
       const openTs = parseTs(rawOf('ticket_date_open')) ?? parseTs(t.date_open);
@@ -281,7 +283,7 @@ async function handleGet(context) {
     return Response.json({
       ...base,
       end: maxDay,
-      allInteractions: { total: allTotal, byChannel: allByChannel },
+      allInteractions: { total: allTotal, byChannel: allByChannel, daily: Object.keys(allByDay).sort().map(d => ({ d, n: allByDay[d] })) },
       interactions: {
         total: parsed.length, byChannel: chanCount, types: typeCount,
         companies: topComps,
@@ -289,7 +291,7 @@ async function handleGet(context) {
         catByDay: flattenDayCat(intCat),
         daily: Array.from(dailyMap, ([k, n]) => { const [d, channel] = k.split('\u0001'); return { d, channel, n }; }).sort((a, b) => a.d.localeCompare(b.d))
       },
-      tickets: { total: tixTotal, buckets, excluded, catByDay: flattenDayCat(tixCat), list: tixList.sort((a, b) => b.day.localeCompare(a.day) || b.rowId - a.rowId).slice(0, 3000) },
+      tickets: { total: tixTotal, buckets, excluded, catByDay: flattenDayCat(tixCat), companies: Array.from(tixComp.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 40), otherCompanies: tixComp.size > 40 ? (() => { const r = Array.from(tixComp.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(40); return { distinct: r.length, count: r.reduce((n, c) => n + c.count, 0) }; })() : null, list: tixList.sort((a, b) => b.day.localeCompare(a.day) || b.rowId - a.rowId).slice(0, 3000) },
       mismatch,
       responseTime: rt,
       voice: {
@@ -305,5 +307,5 @@ async function handleGet(context) {
 }
 
 // Naikkan CASN_REV setiap kali bentuk respons berubah (field baru dsb.), supaya cache lama tidak terpakai.
-const CASN_REV = 7;
+const CASN_REV = 8;
 export const onRequestGet = (context) => cachedJson(context, () => handleGet(context), CASN_REV);

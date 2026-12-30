@@ -126,9 +126,9 @@ var CasnCalc = (function () {
     });
     var base = {
       start: CASN_START, end: null, periods: 1, source: 'upload', // periods: 1 supaya halaman tidak menampilkan pesan "belum ada data database"
-      allInteractions: { total: 0, byChannel: {} },
+      allInteractions: { total: 0, byChannel: {}, daily: [] },
       interactions: { total: 0, byChannel: {}, types: {}, companies: [], otherCompanies: null, catByDay: [], daily: [] },
-      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], list: [] },
+      tickets: { total: 0, buckets: { lt24: 0, d1to3: 0, gt3: 0, outstanding: 0, unknown: 0 }, excluded: 0, catByDay: [], companies: [], otherCompanies: null, list: [] },
       responseTime: { whatsapp: { avgMin: null, n: 0 }, email: { avgMin: null, n: 0 } },
       voice: { offered: 0, answered: 0, abandoned: 0, scr: null, ahtSec: null },
       mismatch: { interactions: 0, tickets: 0, byCategory: [], byAgent: [], agentColumn: null, rows: [], rowsShown: 0 },
@@ -149,14 +149,14 @@ var CasnCalc = (function () {
       parsed.push({ t: t, raw: t.raw, day: day });
     });
 
-    var allByChannel = {}, allTotal = 0;
+    var allByChannel = {}, allTotal = 0, allByDay = {};
     tix.forEach(function (t) {
-      if (!notManual(t)) return;
-      var v = t.date_start != null ? t.date_start : t.date_open;
+      var man = String(clean(t.channel) || '').toLowerCase() === 'manual';
+      var v = man ? (t.date_open != null ? t.date_open : t.date_start) : (t.date_start != null ? t.date_start : t.date_open);
       if (v == null) return;
       var d = sqlDay(v); if (!d || d < CASN_START) return;
       var ch = String(clean(t.channel) || 'lainnya').toLowerCase();
-      allByChannel[ch] = (allByChannel[ch] || 0) + 1; allTotal++;
+      allByChannel[ch] = (allByChannel[ch] || 0) + 1; allTotal++; allByDay[d] = (allByDay[d] || 0) + 1;
     });
 
     var mmParsed = [];
@@ -201,7 +201,7 @@ var CasnCalc = (function () {
       rows: mmList.slice(0, MM_MAX), rowsShown: Math.min(mmList.length, MM_MAX)
     };
 
-    var chanCount = {}, typeCount = {}, compMap = new Map(), dailyMap = new Map(), intCat = new Map(), tixCat = new Map();
+    var chanCount = {}, typeCount = {}, compMap = new Map(), dailyMap = new Map(), intCat = new Map(), tixCat = new Map(), tixComp = new Map();
     var buckets = base.tickets.buckets, tixList = [], tixTotal = 0, excluded = 0, maxDay = null;
     parsed.forEach(function (x) {
       var t = x.t, raw = x.raw, day = x.day;
@@ -223,6 +223,7 @@ var CasnCalc = (function () {
       if (cols.ticket_unit && excludeValue && norm(raw[cols.ticket_unit]).includes(excludeValue)) { excluded++; return; }
       tixTotal++;
       addDayCat(tixCat, day, cat);
+      (function () { var cn = clean(t.company) || '(Tanpa company)', k2 = cn.toLowerCase(); var e = tixComp.get(k2) || { name: cn, count: 0 }; e.count++; tixComp.set(k2, e); })();
 
       var rawOf = function (k) { return cols[k] ? raw[cols[k]] : null; };
       var nn = function (a, b) { return a !== null && a !== undefined ? a : b; };
@@ -282,17 +283,18 @@ var CasnCalc = (function () {
       if (v.talktimeMin > 0) { talkSum += v.talktimeMin; talkN++; }
     });
 
+    var tcomps = Array.from(tixComp.values()).sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
     var tl = tixList.sort(function (a, b) { return b.day.localeCompare(a.day) || b.rowId - a.rowId; }).slice(0, 3000);
     return Object.assign({}, base, {
       end: maxDay,
-      allInteractions: { total: allTotal, byChannel: allByChannel },
+      allInteractions: { total: allTotal, byChannel: allByChannel, daily: Object.keys(allByDay).sort().map(function (d) { return { d: d, n: allByDay[d] }; }) },
       interactions: {
         total: parsed.length, byChannel: chanCount, types: typeCount, companies: topComps,
         otherCompanies: restComps.length ? { distinct: restComps.length, count: restComps.reduce(function (n, c) { return n + c.count; }, 0) } : null,
         catByDay: flattenDayCat(intCat),
         daily: Array.from(dailyMap, function (e) { var p = e[0].split('\u0001'); return { d: p[0], channel: p[1], n: e[1] }; }).sort(function (a, b) { return a.d.localeCompare(b.d); })
       },
-      tickets: { total: tixTotal, buckets: buckets, excluded: excluded, catByDay: flattenDayCat(tixCat), list: tl },
+      tickets: { total: tixTotal, buckets: buckets, excluded: excluded, catByDay: flattenDayCat(tixCat), companies: tcomps.slice(0, 40), otherCompanies: tcomps.length > 40 ? { distinct: tcomps.length - 40, count: tcomps.slice(40).reduce(function (n, c) { return n + c.count; }, 0) } : null, list: tl },
       mismatch: mismatch, responseTime: rt,
       voice: {
         offered: offered, abandoned: abandoned, answered: offered - abandoned,
